@@ -77,23 +77,20 @@
       return "battery charging indicator";
   }
   measure(originalData);
-  $('[data-action="system"]').click();
-  $('nav [data-action="caps"]').click();
-  if (page !== "caps" || !main.textContent.includes(t("constraints"))) return "capabilities";
-  $(".back").click();
   $('[data-action="light"]').click();
   const zones = () => $('[data-live="lightingZones"]').textContent;
   measure({...originalData, lighting:[{device:"vendor:rgb:logo",kind:"lightLogo",color:"lightRgb"}],
     features:[{device:"vendor:rgb:logo",operation:"lightLogo",access:"readOnly",percent:0}]});
   if (!zones().includes(t("lightLogo")) || !zones().includes("0%")) return "lighting inventory";
-  measure({...originalData, lighting:[]});
+  measure({...originalData, keyboard:null, lighting:[]});
   if (!zones().includes(t("noLightingZones")) || zones().includes("vendor:rgb:logo")) return "stale lighting zone";
-  measure(originalData);
+  measure({...originalData,keyboard:null});
   $('[data-key="color"]').click();
   if (state.color !== palette[0]) return "color";
   $('[data-toggle="keyboard"]').click();
   if (state.keyboard === sample.keyboard) return "keyboard";
   state.keyboard = sample.keyboard;
+  measure(originalData);
   const templates = app.templates;
   go("auto");
   measure({...originalData, fan_controls:[{label:"pwm4",mode:"fanManual"}]});
@@ -120,6 +117,15 @@
   measure({...originalData, oemMode:"balanced", pwm:{2:0}});
   measure({...originalData, oemMode:"balanced", pwm:{2:28}});
   if (!$('[data-live="pwmRows"] polyline')) return "PWM history";
+  const tach = { ...originalData, pwm:{1:25,2:0}, fans:[
+    {label:"second",inou_channel:2,rpm:0},{label:"first",inou_channel:1,rpm:5109}] };
+  measure(tach);
+  const tachRows = [...document.querySelectorAll('[data-live="pwmRows"] .tach')];
+  if (!tachRows[0]?.textContent.includes(t("rpm",fmt(5109,0))) ||
+      !tachRows[1]?.textContent.includes(t("rpm",0)) || $('[data-live="fanRows"]').textContent) return "tach association";
+  measure({...tach,fans:[{label:"first",inou_channel:1,rpm:null}]});
+  if ($('[data-live="pwmRows"] .tach strong').textContent !== t("none")) return "stale RPM";
+  historyPoints = [];
   measure({...originalData, oemMode:"performance", pwm:{2:45}});
   if ($('[data-live="pwmRows"] polyline')) return "mixed PWM modes";
   app.templates = {
@@ -132,6 +138,21 @@
   measure({...originalData, oemMode:"balanced"});
   if (levels()[0]?.duty !== 61) return "standard curve";
   $('[data-preset="performance"]').click();
+  if (presetMode() !== "performance") return "Turbo not mapped to OEM";
+  {
+    const handler = window.webkit.messageHandlers.ui, post = handler.postMessage;
+    let request;
+    handler.postMessage = m => request = m;
+    try {
+      measure({...originalData, oemMode:"balanced", oemModes:["balanced","performance"]});
+      $('[data-action="applyCurve"]').click();
+      if (request !== "oem:performance") return "Turbo sent as manual table";
+      oemModeDone("oemModeChanged");
+      measure({...originalData, oemMode:"balanced"});
+      if (levels()[0]?.duty !== 61) return "preset failed to follow hardware";
+      $('[data-preset="performance"]').click();
+    } finally { handler.postMessage = post; }
+  }
   $('[data-channel="gpu"]').click();
   if (levels()[0]?.duty !== 68 || data.oemMode !== "balanced") return "paired GPU preset";
   $('[data-channel="cpu"]').click();
@@ -141,6 +162,7 @@
   measure({...originalData, oemMode:"performance"});
   if (levels()[0]?.duty !== 73) return "standard mode change";
   pointValue($("[data-point]"), 71);
+  if (presetMode() !== null) return "edited curve still OEM";
   if (!$('[data-preset="balanced"]').disabled) return "unprotected draft";
   measure({...originalData, oemMode:"balanced"});
   if (levels()[0]?.duty !== 71 || app.templates.performance.cpu[0].duty !== 73) return "lost curve edits";
@@ -157,6 +179,12 @@
   if (draft.cpu[1].up !== 64 || point.style.left !== "64%" || draft.cpu[1].duty !== 51) return "temperature edit";
   point.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
   if (draft.cpu[1].duty !== 52 || draft.cpu[1].down !== 57) return "curve";
+  const guides = $(".curveGuides").getBoundingClientRect();
+  const dot = point.getBoundingClientRect();
+  if (Math.abs(guides.right - dot.x - dot.width/2) > 1 ||
+      Math.abs(guides.top - dot.y - dot.height/2) > 1) return "curve guides";
+  if ($(".curveAxes").getBoundingClientRect().bottom >=
+      $(".curveActions").getBoundingClientRect().top) return "curve axis overlap";
   $('[data-channel="gpu"]').click();
   if ($("[data-point]")) return "GPU curve contamination";
   $('[data-channel="cpu"]').click();
@@ -174,9 +202,112 @@
   const bridge = window.webkit.messageHandlers.ui;
   const original = bridge.postMessage;
   let copied;
+  let rateRequests = 0;
   bridge.postMessage = (message) => {
+    if (message === "rates") rateRequests++;
     copied = message;
   };
+  go("general");
+  $('[data-tab="general:quick"]').click();
+  const padButton = () => $('[data-action="touchpad"]');
+  const pad = {token:"test",enabled:true,writable:true};
+  measure({...originalData,pad});
+  padButton().click();
+  if (copied !== 'touchpad:["test",true]' || !padButton().disabled || padButton().getAttribute("aria-checked") !== "true") return "pad pending";
+  padDone("padFailed");
+  measure({...originalData,pad:{...pad,writable:false,enabled:false}});
+  if (!padButton().disabled || padButton().getAttribute("aria-checked") !== "false") return "pad read-only";
+  measure({...originalData,pad:null});
+  if (padButton()) return "pad removed";
+  const mic = {index:42,label:"USB <test>",muted:false};
+  measure({...originalData,mic});
+  const mute = $('[data-action="mic"]');
+  mute.click();
+  if (copied !== "mic:"+JSON.stringify(mic) || !mute.disabled || mute.getAttribute("aria-checked")!=="false") return "mic pending";
+  quickDone("micFailed");
+  measure({...originalData,mic:null});
+  if ($('[data-action="mic"]')) return "stale mic";
+  const camera = {token:"uvc", enabled:true, writable:true};
+  measure({...originalData,camera});
+  const video = $('[data-action="camera"]');
+  video.click();
+  if (copied !== 'camera:["uvc",true]' || !video.disabled || video.getAttribute("aria-checked") !== "true") return "camera pending";
+  quickDone("denied");
+  measure({...originalData,camera:{...camera,writable:false}});
+  if ($('[data-action="camera"]')) return "camera missing helper";
+  measure({...originalData,win:{locked:false,writable:true}});
+  const winButton = $('[data-action="win"]');
+  winButton.click();
+  if (copied !== "win:false" || !winButton.disabled || winButton.getAttribute("aria-checked") !== "false") return "Win lock pending";
+  winBusy = false;
+  measure({...originalData,win:{locked:true,writable:false}});
+  if (!$('[data-action="win"]').disabled || $('[data-action="win"]').getAttribute("aria-checked") !== "true") return "Win lock readback";
+  measure({...originalData,win:null});
+  if ($('[data-action="win"]')) return "Win lock unavailable";
+  measure({...originalData,fnLock:{locked:false,writable:true}});
+  const fn = $('[data-action="fnLock"]');
+  fn.click();
+  if (copied !== "fnLock:false" || !fn.disabled || fn.getAttribute("aria-checked") !== "false") return "Fn pending";
+  quickDone("fnFailed");
+  measure({...originalData,fnLock:null});
+  if (!$('[data-toggle="fnKeyLock"]')?.disabled) return "Fn unsupported";
+  go("additional");
+  for (const setup of [false,true]) {
+    measure({...originalData,setup});
+    const flag = $('[data-action="setup"]');
+    flag.click();
+    if (copied !== "setup:"+setup || flag.getAttribute("aria-checked")!==String(setup)) return "UEFI request";
+    quickDone("setupFailed");
+  }
+  for (const cpuMenu of [false,true]) {
+    measure({...originalData, cpuMenu, mux:{writable:true}});
+    const menu = $('[data-action="cpuMenu"]');
+    menu.click();
+    if (copied !== "cpuMenu:"+cpuMenu || !menu.disabled || menu.getAttribute("aria-checked") !== String(cpuMenu)) return "CPU menu pending";
+    quickDone("menuFailed");
+  }
+  measure({...originalData,setup:null,cpuMenu:null});
+  if ($('[data-action="setup"]') || !$('[data-toggle="cpuMenu"]').disabled) return "unsupported setup";
+  generalTab = "display";
+  go("light");
+  const kbd = (token, writable = true) => measure({...originalData,keyboard:{token,writable}});
+  kbd("0032320000");
+  const ledApply = () => $('[data-action="applyKeyboard"]');
+  if (state.keyboard || !ledApply().disabled || state.color !== "#00ffff") return "EC keyboard readback";
+  const level = $('[data-key="intensity"]');
+  level.value = 50;
+  level.dispatchEvent(new Event("change",{bubbles:true}));
+  ledApply().click();
+  if (copied !== "keyboard:00323200000032320200" || !ledApply().disabled) return "keyboard request";
+  keyboardDone("keyboardFailed");
+  if (state.keyboard) return "optimistic keyboard";
+  kbd("3200000301");
+  if (state.effect!=="spectrum" || state.intensity!==75 || state.color!=="#ff0000") return "Fn refresh";
+  kbd("3200000301",false);
+  $('[data-toggle="keyboard"]').click();
+  if (!ledApply().disabled) return "keyboard read-only";
+  measure(originalData);
+  go("auto");
+  const boost = () => $('[data-action="fanBoost"]');
+  const openedBoost = boost();
+  measure(originalData);
+  if (boost() !== openedBoost) return "boost rebuilt after open";
+  measure({...originalData, fanStatus:"write=enabled boost=off"});
+  boost().click();
+  if (copied !== "boost:on" || !boost().disabled || boost().getAttribute("aria-checked") !== "false") return "optimistic boost";
+  const pendingBoost = boost();
+  measure({...originalData, fanStatus:"write=enabled boost=off"});
+  if (boost() !== pendingBoost) return "boost switch rebuilt";
+  boostDone(true);
+  measure({...originalData, fanStatus:"write=enabled boost=on"});
+  if (boost().getAttribute("aria-checked") !== "true") return "boost readback";
+  boost().click();
+  if (copied !== "boost:off") return "boost off";
+  boostDone(false);
+  measure({...originalData, fanStatus:null});
+  if (boost() || !$('[data-toggle="boost"]')?.disabled) return "boost disappeared";
+  measure(originalData);
+  go("console");
   $('[data-action="copy"]').click();
   if (copied !== "copy:" + $("#log").textContent) return "copy";
   go("report");
@@ -186,25 +317,77 @@
   if (copied !== "export:" + preview || preview.includes("after preview")) return "export mismatch";
   measure(originalData);
   go("settings");
+  const stableToggle = $('[data-toggle="motion"]');
+  stableToggle.click();
+  if ($('[data-toggle="motion"]') !== stableToggle ||
+      stableToggle.getAttribute("aria-checked") !== String(prefs.motion))
+    return "toggle redraw";
+  stableToggle.click();
   if (!main.textContent.includes(app.version)) return "version";
+  go("power");
+  $('[data-tab="battery:linuxTab"]').click();
+  go("home");
+  go("power");
+  if (!$('[data-tab="battery:overview"].active')) return "power tab reset";
+  go("general");
+  $('[data-tab="general:quick"]').click();
+  go("home");
+  go("general");
+  if (!$('[data-tab="general:display"].active')) return "general tab reset";
+  go("settings");
   $('[data-action="github"]').click();
   if (copied !== "github") return "github";
   go("general");
   if (!$('[data-tab="general:display"]')) return "general display";
+  rateRequests = 0;
+  $('[data-tab="general:display"]').click();
+  if (!document.hidden && rateRequests !== 1) return "nested display never requested rates";
+  const muxSample = (active, requested, failed = false) =>
+    measure({...originalData, mux:{active,requested,writable:true,failed}});
+  muxSample(4,4);
+  $('[data-mux="dgpu"]').click();
+  if (!$("#muxDialog")?.open || copied === "mux:dgpu") return "unconfirmed GPU change";
+  $("#muxDialog .primary").click();
+  if (copied !== "mux:dgpu" || !$('[data-mux="dgpu"]').disabled) return "GPU request";
+  $("#muxDialog")?.remove();
+  muxDone("muxSaved");
+  muxSample(4,2);
+  if (!$('[data-mux="cancel"]') || $('[data-mux="hybrid"]').getAttribute("aria-pressed") !== "true") return "optimistic GPU";
+  $('[data-mux="restart"]').click();
+  $("#muxDialog .secondary").click();
+  if (copied === "mux:restart") return "unconfirmed reboot";
+  $("#muxDialog")?.remove();
+  $('[data-mux="cancel"]').click();
+  $("#muxDialog .primary").click();
+  if (copied !== "mux:cancel") return "GPU cancellation";
+  $("#muxDialog")?.remove();
+  muxDone("denied");
+  muxSample(4,2,true);
+  if (!main.textContent.includes(t("muxMismatch"))) return "GPU boot mismatch";
+  muxSample(2,2);
+  if ($('[data-mux="cancel"]') || $('[data-mux="hybrid"]').disabled) return "GPU return";
+  measure({...originalData,mux:null});
+  if (!$('[data-mux="dgpu"]').disabled) return "unsupported GPU";
+  measure(originalData);
   $('[data-tab="general:additional"]').click();
-  if (!$('[data-toggle="advancedBios"]')?.disabled || !main.textContent.includes(t("biosPending")) ||
+  if (!main.textContent.includes(t("advancedBios")) || !$('[data-live="cpuMenu"]') ||
       main.scrollWidth > main.clientWidth + 1) return "BIOS lock";
   $('[data-tab="general:quick"]').click();
-  if (!main.textContent.includes(t("quickSwitch")) || !$('[data-toggle="winKeyLock"]').disabled) return "quick switch";
-  go("spc");
-  if (!main.textContent.includes(t("spcSettings")) || !$('[data-toggle="spcCpu"]').disabled) return "spc";
+  if (!main.textContent.includes(t("quickSwitch")) || !$('[data-live="fnLock"]')) return "quick switch";
   go("mode");
   changingProfile = false;
+  measure({...originalData, oemMode:"balanced", oemModes:["balanced","power-saver","performance"],
+    fanStatus:"split=true enabled=true write=enabled custom=true"});
+  if (!$('.card[data-action="curve"][aria-pressed="true"]') || $('[data-oem][aria-pressed="true"]')) return "custom mode selection";
+  $('[data-oem="balanced"]').click();
+  if (copied !== "oem:balanced") return "cannot exit custom into base mode";
+  oemModeDone("oemModeChanged");
+  const automatic = {...originalData, fanStatus:"split=false enabled=false write=enabled"};
   measure({ ...originalData, oemMode: null, oemModes: [], oemError: "oemUnverified" });
   if ($("[data-oem]") || !main.textContent.includes(t("oemUnverified"))) return "unknown controller";
   measure({ ...originalData, oemMode: "balanced", oemModes: [] });
   if (!$('[data-oem="balanced"]')?.disabled || !main.textContent.includes(t("oemReadOnly"))) return "read-only OEM";
-  measure({ ...originalData, oemMode: "balanced", oemModes: ["balanced", "power-saver"] });
+  measure({ ...automatic, oemMode: "balanced", oemModes: ["balanced", "power-saver"] });
   if (document.querySelectorAll("[data-oem]").length !== 2) return "available OEM modes";
   copied = undefined;
   $('[data-oem="power-saver"]').click();
@@ -213,22 +396,66 @@
     $('[data-oem="balanced"]').getAttribute("aria-pressed") !== "true"
   ) return "optimistic OEM mode";
   oemModeDone("oemModeChanged");
-  measure({ ...originalData, oemMode: "power-saver", oemModes: ["balanced", "power-saver"] });
+  measure({ ...automatic, oemMode: "power-saver", oemModes: ["balanced", "power-saver"] });
   if ($('[data-oem="power-saver"]').getAttribute("aria-pressed") !== "true") return "OEM refresh";
   prefs.autoProfiles = true;
   prefs.acProfile = "balanced";
   prefs.batteryProfile = "power-saver";
-  manualProfile = false;
-  const independent = { ...originalData, profile: "balanced", profiles: ["balanced", "power-saver"],
+  const independent = { ...automatic, profile: "balanced", profiles: ["balanced", "power-saver"],
     oemMode: "performance", oemModes: ["performance"] };
   measure({ ...independent, power: { ...originalData.power, online: true } });
   copied = undefined;
   measure({ ...independent, power: { ...originalData.power, online: false } });
   if (copied !== "profile:power-saver" || !changingProfile ||
       $('[data-oem="performance"]')?.getAttribute("aria-pressed") !== "true") return "independent Linux profile";
+  const powerSample = (online, profile) => measure({...independent, profile, power:{...originalData.power, online}});
+  powerSample(true, "balanced");
   profileDone("profileChanged");
-  prefs.autoProfiles = false;
+  if (!$("output").textContent.includes(t("autoBattery", t("eco")))) return "automatic reason";
+  powerSample(true, "power-saver");
+  if (copied !== "profile:balanced") return "missed reconnect";
+  profileDone("profileChanged");
+  powerSample(true, "balanced");
+  copied = undefined;
+  measure(null);
+  measure({...independent, power:{...originalData.power, online:true},
+    keyboard:{token:"0000000401"}, fans:[{rpm:1234},{rpm:2345}]}, true);
+  const wakeLog = events.findLast(line => line.includes(t("resumed")));
+  if (historyPoints.length !== 1 || changingProfile || copied ||
+      !wakeLog?.includes(rpmText({rpm:2345})) || !wakeLog.includes(t("spectrum")))
+    return "stale sample after resume";
+  go("power");
+  $('[data-tab="battery:linuxTab"]').click();
+  if ($('[data-key="acProfile"]').value !== "balanced" ||
+      $('[data-key="batteryProfile"]').value !== "power-saver") return "profile selectors";
+  $('[data-profile="power-saver"]').click();
+  profileDone("profileFailed");
+  if (!prefs.autoProfiles) return "failed manual change disabled automation";
+  $('[data-profile="power-saver"]').click();
+  if (copied !== "profile:power-saver") return "manual request";
+  profileDone("profileChanged");
+  copied = undefined;
+  measure(null);
+  powerSample(false, "power-saver");
+  powerSample(true, "power-saver");
+  if (prefs.autoProfiles || changingProfile || copied) return "manual override lost";
+  measure({...independent,features:[]});
+  if (document.querySelectorAll('[data-tab^="battery:"]').length !== 2 ||
+      !$('[data-tab="battery:linuxTab"].active')) return "unsupported power tabs";
+  $('[data-tab="battery:overview"]').click();
+  go("mode");
+  $('[data-action="gpu"]').click();
+  measure({...asleep,gpus:[{...asleep.gpus[0],drives_panel:true}]});
+  if ($('[data-live="panelGpu"] strong').textContent !== "integrated" ||
+      document.querySelectorAll('[data-live="gpuView"] h2').length !== 1) return "single GPU";
+  measure({...asleep,gpus:[asleep.gpus[0],{...asleep.gpus[1],sleeping:false,drives_panel:true}]});
+  if ($('[data-live="panelGpu"] strong').textContent !== "discrete" ||
+      document.querySelectorAll('[data-live="gpuView"] h2').length !== 2) return "dual GPU";
   go("display");
+  measure({...asleep, gpus:[{...asleep.gpus[0], drives_panel:true}, asleep.gpus[1]]});
+  if ($('[data-live="panelGpu"] strong').textContent !== "integrated") return "panel GPU";
+  measure(asleep);
+  if ($('[data-live="panelGpu"] strong').textContent !== t("none")) return "stale panel GPU";
   showRates(null);
   if ($("#rates button") || !$("#rates").textContent.includes(t("noRates"))) return "no rate provider";
   showRates({
@@ -274,7 +501,8 @@
       device: pack.id, operation, access: operation==="end"?"authorize":"writable"
     })),
    };
-   measure(samplePower);
+  measure(samplePower);
+  if (!$('[data-live="powerView"] .flash') || main.textContent.includes("undefined")) return "battery icon";
   $('[data-tab="battery:charging"]').click();
   if ($('[data-charge="start"]')) return "unavailable start";
   $('[data-charge="end"]').click();
@@ -290,6 +518,8 @@
   if (copied !== 'charging:["test-pack","end","80","85"]') return "charge request";
   chargeDone("chargeMismatch");
   if (!$('[data-charge="end"]').textContent.includes("80")) return "optimistic limit";
+  measure({...samplePower,features:[]});
+  if ($('[data-charge]') || !$('[data-tab="battery:overview"].active')) return "removed battery controls";
   measure(originalData);
   bridge.postMessage = original;
   go("console");

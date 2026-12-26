@@ -17,14 +17,16 @@ fn preferences() -> Value {
 
 fn mode() -> Option<String> {
     let mut stream = UnixStream::connect("/run/mechrevo/oem.sock").ok()?;
-    let timeout = Some(Duration::from_millis(150));
+    // OSD is a display-only observer. Keep a short bounded query so a
+    // temporary busy OEM transaction cannot make the next key feel late.
+    let timeout = Some(Duration::from_millis(60));
     stream.set_read_timeout(timeout).ok()?;
     stream.set_write_timeout(timeout).ok()?;
     stream.write_all(b"GET\n").ok()?;
     let mut line = String::new();
     BufReader::new(stream.take(64)).read_line(&mut line).ok()?;
     let name = line.strip_prefix("OK ")?.split_whitespace().next()?;
-    matches!(name, "power-saver" | "balanced" | "performance").then(|| name.to_owned())
+    matches!(name, "power-saver" | "balanced" | "performance" | "custom").then(|| name.to_owned())
 }
 
 fn title(prefs: &Value, mode: &str) -> String {
@@ -38,6 +40,7 @@ fn title(prefs: &Value, mode: &str) -> String {
         _ => include_str!("../../../locales/en.xml"),
     };
     let id = match mode {
+        "custom" => "customMode",
         "power-saver" => "eco",
         "balanced" => "balanced",
         _ => "perf",
@@ -131,10 +134,13 @@ impl Overlay {
         };
         let area = monitor.geometry();
         let bottom = area.height() / 7;
-        self.image.set_from_icon_name(
-            Some(&format!("mechrevo-mode-{current}")),
-            gtk::IconSize::Dialog,
-        );
+        let icon = if current == "custom" {
+            "preferences-system-symbolic".into()
+        } else {
+            format!("mechrevo-mode-{current}")
+        };
+        self.image
+            .set_from_icon_name(Some(&icon), gtk::IconSize::Dialog);
         self.label.set_text(&title(prefs, current));
         if self.layer {
             window.set_monitor(&monitor);
@@ -190,8 +196,10 @@ fn main() {
                     }
                 }
             }
-            previous = current;
-            glib::timeout_future(Duration::from_millis(250)).await;
+            if current.is_some() {
+                previous = current;
+            }
+            glib::timeout_future(Duration::from_millis(60)).await;
         }
     });
     gtk::main();

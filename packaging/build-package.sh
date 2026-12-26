@@ -9,6 +9,11 @@ case "$ID" in
     arch|cachyos) format=arch ;;
     *) echo "Unsupported build host: $ID" >&2; exit 1 ;;
 esac
+if test -f crates/oem/driver/dkms.conf; then
+    echo "Package build disabled: the INOU DKMS driver is not integrated into package installation yet." >&2
+    echo "Do not ship OEM helpers or mechrevo-oem.service until DKMS install, upgrade, and removal are implemented." >&2
+    exit 1
+fi
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
 test -n "$version"
 out="$PWD/target/packages"
@@ -20,6 +25,8 @@ id=io.github.Matvel007.MechrevoCenterDistro
 cargo build --locked --release --workspace --bins --target-dir target
 install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
+install -Dm755 target/release/mechrevo-mux "$stage/usr/lib/mechrevo/mux"
+install -Dm755 target/release/mechrevo-camera "$stage/usr/lib/mechrevo/camera"
 install -Dm755 target/release/mechrevo-oem "$stage/usr/lib/mechrevo/oem"
 install -Dm755 target/release/mechrevo-oem-osd "$stage/usr/lib/mechrevo/oem-osd"
 install -Dm644 packaging/mechrevo-oem-osd.desktop "$stage/etc/xdg/autostart/mechrevo-oem-osd.desktop"
@@ -42,7 +49,13 @@ case "$format" in
         version=$(echo "$version" | tr '-' '~')
         mkdir -p "$stage/DEBIAN" "$work/debian"
         touch "$work/debian/control"
-        libs=$(cd "$work" && dpkg-shlibdeps -O image/usr/bin/mechrevo image/usr/lib/mechrevo/charge image/usr/lib/mechrevo/oem-osd)
+        libs=$(cd "$work" && dpkg-shlibdeps -O \
+            image/usr/bin/mechrevo \
+            image/usr/lib/mechrevo/charge \
+            image/usr/lib/mechrevo/mux \
+            image/usr/lib/mechrevo/camera \
+            image/usr/lib/mechrevo/oem \
+            image/usr/lib/mechrevo/oem-osd)
         libs=${libs#shlibs:Depends=}
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF

@@ -3,34 +3,44 @@
 const freshCurve = () => ({ version: 1, source: "", cpu: [], gpu: [] });
 const cloneCurve = (value) => JSON.parse(JSON.stringify(value));
 const fanWriteEnabled = () => !!data?.fanStatus?.includes("write=enabled");
+let boostPending = false;
+// Never rebuild the switch while a boost command is running: a fresh node
+// replays the CSS keyframes and the knob visibly bounces.
+function boostDone(ok) {
+  boostPending = false;
+  const button = $('[data-action="fanBoost"]');
+  if (button) button.disabled = false;
+  if (!ok) {
+    notify("boostFailed");
+    log(t("boostFailed"), "ERROR");
+  }
+  send("sample");
+}
 const fanCustomActive = () => {
   const status = data?.fanStatus || "";
   return fanWriteEnabled() && /\bsplit=true\b/.test(status) && /\benabled=true\b/.test(status);
 };
-let savedCurve = app.curves || freshCurve();
+// Legacy curves.json remains selectable, but never overrides the startup mode.
+let savedCurve = freshCurve();
 let draft = cloneCurve(savedCurve);
-let channel = draft.cpu.length || !draft.gpu.length ? "cpu" : "gpu";
+let channel = "cpu";
 let selected = 0, pendingCurve = null;
 const levels = () => draft[channel];
 const dirtyCurve = () => JSON.stringify(savedCurve) !== JSON.stringify(draft);
-let curvePreset = app.curves ? "local" : "auto", loadedMode = null;
+let curvePreset = "auto", loadedMode = null;
 const editingCurve = () => dirtyCurve() || !!$(".curveFields.edited") || !!pendingCurve;
-function curveMode() {
-  const source = esc(draft.source || t("curveDraft"));
-  return curvePreset === "auto" && loadedMode && !dirtyCurve()
-    ? `${valueText("acProfile", loadedMode)} → ${source}` : source;
-}
 function presetButtons() {
   const choices = [["auto",t("presetAuto")], ...Object.entries(app.templates).map(([id,d]) => [id,d.source])];
-  if (app.curves) choices.push(["local",t("curveDraft")]);
+  choices.push(["local",t("curveDraft")]);
   return `<div class="segments curvePresets" role="group" aria-label="${t("curvePresets")}">${choices.map(([id,name]) =>
     `<button data-preset="${id}" aria-pressed="${curvePreset === id}">${esc(name)}</button>`).join("")}</div>`;
 }
 function followCurve(force = false) {
   const mode = data?.oemMode ?? null;
-  if (!force && (curvePreset !== "auto" || loadedMode === mode || editingCurve())) return;
+  const followsMode = curvePreset === "auto" || (curvePreset === "local" && !app.curves);
+  if (!force && (!followsMode || loadedMode === mode || editingCurve())) return;
   loadedMode = mode;
-  savedCurve = (curvePreset === "local" ? app.curves : app.templates[curvePreset === "auto" ? mode : curvePreset]) || freshCurve();
+  savedCurve = (followsMode ? app.templates[mode] : curvePreset === "local" ? app.curves : app.templates[curvePreset]) || freshCurve();
   draft = cloneCurve(savedCurve);
   selected = 0;
   if (!levels().length) channel = draft.cpu.length || !draft.gpu.length ? "cpu" : "gpu";
@@ -40,21 +50,24 @@ function followCurve(force = false) {
 function importCurve(value) {
   if (!value) return notify("curveInvalid");
   if (dirtyCurve() || pendingCurve) return notify("curveUnsaved");
+  curvePreset = "local";
   draft = value;
   selected = 0;
   channel = draft.cpu.length ? "cpu" : "gpu";
   render();
 }
 function curveSaved(ok) {
-  if (ok) {
+  if (ok && pendingCurve) {
     curvePreset = "local";
     savedCurve = pendingCurve;
     app.curves = savedCurve;
   }
   pendingCurve = null;
-  const key = ok ? "curveStored" : "saveError";
-  log(t(key), ok ? "INFO" : "ERROR");
-  notify(key);
+  if (ok !== null) {
+    const key = ok ? "curveStored" : "saveError";
+    log(t(key), ok ? "INFO" : "ERROR");
+    notify(key);
+  }
   if (page === "curve") {
     $(".curvePresets").outerHTML = presetButtons();
     syncCurve();
@@ -75,14 +88,30 @@ function curveRestored(key) {
 function curveReady() {
   return draft.cpu.length === 16 && draft.gpu.length === 16;
 }
+function presetMode() {
+  if (curvePreset === "local" || dirtyCurve() || $(".curveFields.edited")) return null;
+  const id = curvePreset === "auto" ? loadedMode : curvePreset;
+  return id && app.templates[id] ? id : null;
+}
 function syncCurve() {
-  $('[data-live="curveMode"]').innerHTML = curveMode();
+  const graph = $(".graph");
+  const point = levels()[selected];
+  const guides = $(".curveGuides");
+  guides.hidden = point?.up == null;
+  if (!guides.hidden) {
+    guides.style.width = `${point.up * 100 / graph.dataset.max}%`;
+    guides.style.height = `${point.duty}%`;
+  }
   const dirty = dirtyCurve() || !!$(".curveFields.edited");
   const apply = $('[data-action="applyCurve"]');
-  if (apply) apply.disabled = !fanWriteEnabled() || !!pendingCurve || !curveReady();
-  for (const action of ["saveCurve", "reset", "openCurve"]) {
-    $(`[data-action="${action}"]`).disabled = !!pendingCurve || (action === "openCurve" ? dirty : !dirty);
+  const mode = presetMode();
+  if (apply) {
+    apply.disabled = changingProfile || !!pendingCurve ||
+      (mode ? !data?.oemModes?.includes(mode) : !fanWriteEnabled() || !curveReady());
+    apply.title = t(mode ? (apply.disabled ? "oemReadOnly" : "applyOemPreset") : "customMode");
   }
+  $('[data-action="saveCurve"]').disabled = !!pendingCurve || !(draft.cpu.length || draft.gpu.length);
+  $('[data-action="openCurve"]').disabled = !!pendingCurve || dirty;
   document.querySelectorAll("[data-preset]").forEach(b => {
     b.disabled = dirty || !!pendingCurve;
     b.setAttribute("aria-pressed", !dirty && b.dataset.preset === curvePreset);
@@ -114,10 +143,20 @@ function curveAction(action) {
       send("saveCurve:" + JSON.stringify(pendingCurve));
       return;
     case "applyCurve":
+      if (presetMode()) {
+        changingProfile = true;
+        send("oem:" + presetMode());
+        syncCurve();
+        return;
+      }
       if ($(".curveFields.edited") && !commitLevel()) return;
       send("applyCurve:" + JSON.stringify(draft));
       return;
-    case "reset": followCurve(true); return;
+    case "reset":
+      if (curvePreset === "local") app.curves = null;
+      else curvePreset = "auto";
+      followCurve(true);
+      return;
     case "removeLevel":
       levels().splice(selected, 1);
       selected = Math.max(0, selected - 1);
@@ -144,6 +183,7 @@ function graph() {
        aria-label="${p.up} °C" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.duty}"
        aria-orientation="vertical" class="${i === selected ? "chosen" : ""}"></button>`).join("");
   return `<div class="graph" data-max="${max}" style="--steps:10">
+    <div class="curveGuides" aria-hidden="true" hidden></div>
     <div class="curveAxes">${t("curveUp")} →</div>
     ${Array.from({length:11}, (_,i) => `<em style="left:${i*10}%">${i*max/10}°</em>`).join("")}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -170,16 +210,15 @@ function levelEditor() {
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
   const canApply = fanWriteEnabled() && curveReady();
-  const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("applyCurve")}</button>`;
+  const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("apply")}</button>`;
   return `<div class="grid editor">${panel(
-    line(h("curveTitle"),`<div class="segments">${tabs}</div>${apply}`) +
+    line(h("curveTitle"),`<div class="segments">${tabs}${apply}</div>`) +
     line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
     presetButtons() +
     line(`<strong>↑ ${t("curveAxis")}</strong>`,`<small>${t("drag")}</small>`,"axisTitle") + graph() +
-    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}</div>` +
-    `<p><span data-live="curveMode" class="curveName">${curveMode()}</span> · ${t("curveLocalHint")}</p>`)}
+    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}</div>`)}
     <div class="stack">${levels().length ? panel(`<div id="levelEditor">${levelEditor()}</div>`) : ""}
-    ${panel(h("fans")+live("fanRestore")+live("currentPwm")+live("fanRows")+lockedToggle("boost","unsupported"))}</div></div>`;
+    ${panel(h("fans")+live("fanRestore")+live("currentPwm")+live("fanRows")+live("fanBoost"))}</div></div>`;
 }
 function selectPoint(index) {
   selected = index;

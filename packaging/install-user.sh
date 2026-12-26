@@ -28,7 +28,8 @@ for mode in power-saver balanced performance; do
     install -m 644 "assets/mechrevo-mode-$mode.svg" "$data/icons/hicolor/scalable/apps/mechrevo-mode-$mode.svg"
 done
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
-if systemctl --user is-active --quiet graphical-session.target; then
+if command -v systemctl >/dev/null 2>&1 &&
+    systemctl --user is-active --quiet graphical-session.target; then
     mkdir -p "$config/systemd/user"
     cat > "$config/systemd/user/mechrevo-oem-osd.service" <<EOF
 [Unit]

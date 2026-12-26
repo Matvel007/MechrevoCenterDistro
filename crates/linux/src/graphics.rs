@@ -7,6 +7,7 @@ use std::{collections::HashMap, fs, path::Path};
 pub struct Gpu {
     pub id: String,
     pub name: String,
+    pub drives_panel: bool,
     pub sleeping: bool,
     pub load: Option<u64>,
     pub temp: Option<f64>,
@@ -48,6 +49,22 @@ fn pci_name(root: &Path, vendor: &str, device: &str) -> String {
     maker.map_or(fallback, |m| format!("{m} [{device}]"))
 }
 
+// Read the DRM encoder state, not connector status (which can wake a GPU).
+pub(crate) fn drives_panel(device: &Path) -> bool {
+    entries(&device.join("drm")).iter().any(|card| {
+        let Some(index) = name(card).strip_prefix("card") else {
+            return false;
+        };
+        index.parse::<u32>().is_ok()
+            && entries(card).iter().any(|connector| {
+                name(connector)
+                    .strip_prefix(name(card))
+                    .is_some_and(|s| s.starts_with("-eDP-") || s.starts_with("-LVDS-"))
+                    && text(connector.join("enabled")).as_deref() == Some("enabled")
+            })
+    })
+}
+
 impl Inventory {
     pub fn scan(&mut self, root: &Path) -> Vec<Gpu> {
         let mut cards = vec![];
@@ -71,6 +88,7 @@ impl Inventory {
             let mut gpu = Gpu {
                 id,
                 name: model.clone(),
+                drives_panel: drives_panel(&dir),
                 sleeping: matches!(status.as_deref(), Some("suspended" | "suspending")),
                 load: None,
                 temp: None,

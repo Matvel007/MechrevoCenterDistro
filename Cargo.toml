@@ -3,5 +3,5 @@ members = ["crates/ui", "crates/linux", "crates/oem"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0-beta.1"
+version = "1.0.0"
 edition = "2021"

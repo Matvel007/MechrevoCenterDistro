@@ -241,6 +241,11 @@ main[data-page="home"] {
   --a: #37e5cf;
   --track: linear-gradient(110deg, #252f38, #171f28);
 }
+main[data-page="general"],
+main[data-page="power"],
+main[data-page="light"] {
+  overflow: hidden;
+}
 .hero,
 .hero > svg {
   position: absolute;
@@ -808,7 +813,7 @@ section > * + *,
   min-height: 6.5vh;
 }
 [data-live="systemMeters"] .grid,
-[data-live="profileCards"] .grid {
+.profileCards .grid {
   grid-template-columns: 1fr;
   gap: 1.7vh;
 }
@@ -900,13 +905,8 @@ section > * + *,
   width: 32px;
   height: 32px;
 }
-.editor > *, .curveFields label, .curveName {
+.editor > *, .curveFields label {
   min-width: 0;
-}
-.curveName {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .curveActions, .curveFields {
   display: flex;
@@ -930,7 +930,6 @@ section > * + *,
 .axisTitle small { color: var(--muted); }
 .editor .curvePresets { flex-wrap: wrap; gap: 4px; }
 .editor .curvePresets button { padding: .35em .8em; min-height: 34px; font-size: .83em; }
-.editor .curveName { color: var(--a); overflow-wrap: anywhere; white-space: normal; }
 #curveStatus { font-size: .86em; }
 .editor .curvePresets { margin-top: .35em; }
 .curveTerm {
@@ -969,7 +968,23 @@ section > * + *,
 #levelEditor > * + * { margin-top: .8vh; }
 .editor [hidden] { display: none; }
 .editor > section > * + * { margin-top: .8vh; }
-.editor > section > .graph { margin-top: 2vh; margin-bottom: calc(2.5vh + 24px); }
+.editor > section > .graph { margin-top: 2vh; margin-bottom: calc(1vh + 46px); }
+.editor .segments button[data-channel] {
+  display: grid;
+  place-items: center;
+  width: 4.8em;
+  padding-inline: 0;
+  text-align: center;
+}
+.curveGuides {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  border-top: 1px dashed var(--fg);
+  border-right: 1px dashed var(--fg);
+  opacity: .8;
+  pointer-events: none;
+}
 .curveAxes {
   position: absolute;
   top: calc(105% + 22px);
@@ -978,11 +993,15 @@ section > * + *,
   text-align: center;
   color: var(--fg);
 }
-.editor > section > p { font-size: .86em; }
+.editor .segments .primary { background: var(--speed); color: #0b1015; }
 .editor .stack > section + section { margin-top: 1vh; }
 .editor .stack > section > * + * { margin-top: .6vh; }
 .editor .stack [data-action="restoreCurve"] { font-size: .82em; padding: .5em .9em; min-height: 36px; }
-[data-live="currentPwm"]:empty { display: none; }
+[data-live="currentPwm"]:empty, [data-live="fanRows"]:empty { display: none; }
+.line.tach { gap: .45em; flex-wrap: wrap; }
+.tach strong { margin-left: auto; }
+[data-live="pwmRows"] .tach { flex: 1; }
+[data-live="pwmRows"] .spark { width: 32%; }
 .curveEmpty {
   position: absolute;
   inset: 30% 5%;
@@ -1106,7 +1125,9 @@ select {
     transform: translateX(0);
   }
 }
-#rates .segments {
+#muxDialog { max-width: min(460px, 90vw); }
+[data-live="muxControls"] button[aria-pressed="true"] { opacity: 1; }
+#rates .segments, [data-live="muxControls"] .segments {
   flex-wrap: wrap;
   margin-bottom: 12px;
 }

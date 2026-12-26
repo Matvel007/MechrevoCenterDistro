@@ -3,12 +3,15 @@
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
+#include <linux/hex.h>
+#include <linux/hwmon.h>
 #include <linux/ioport.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/suspend.h>
 #include <linux/uaccess.h>
+#include <linux/wmi.h>
 
 #include "fan_guard.h"
 
@@ -52,10 +55,23 @@ struct inou {
 	bool staged_valid;
 	bool factory_valid;
 	bool activated;
+	bool boost_owned;
+	unsigned long tach_seen;
+	unsigned long win_ready;
+	int base_mode;
+	int key_sequence;
 };
 
 static struct inou *inou_ec;
 static atomic_t lease_opened = ATOMIC_INIT(0);
+static atomic_t mode_keys = ATOMIC_INIT(0);
+
+static ssize_t mode_keys_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	return sysfs_emit(buf, "%u\n", atomic_read(&mode_keys));
+}
+static DEVICE_ATTR_ADMIN_RO(mode_keys);
 
 static bool allow_write;
 module_param(allow_write, bool, 0600);
@@ -121,6 +137,275 @@ static ssize_t name##_show(struct device *dev,				\
 static DEVICE_ATTR_ADMIN_RO(name)
 
 INOU_BYTE(mode_byte, MODE);
+/* OemDisplayModeDxe publishes the POST result here. Never write it. */
+static ssize_t mux_status_show(struct device *dev, struct device_attribute *attr,
+			       char *buf)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int route, project, sku;
+
+	mutex_lock(&ec->lock);
+	route = read_locked(dev, 0x72a);
+	project = read_locked(dev, 0x740);
+	sku = read_locked(dev, 0x7d2);
+	mutex_unlock(&ec->lock);
+	if (route < 0 || project < 0 || sku < 0)
+		return -EIO;
+	return sysfs_emit(buf, "%d %d %d\n", route & 3, project, sku & 31);
+}
+static DEVICE_ATTR_RO(mux_status);
+
+/* ECSpec SupportByteOneFlag / StatusByteOneFlag and Linux uniwill-acpi.
+ * The Win command is a toggle, not a desired state. Never retry a trigger. */
+static int win_locked(struct device *dev)
+{
+	int v = read_locked(dev, 0x765);
+
+	if (v < 0 || v >= 0xfe || !(v & BIT(5)))
+		return -ENODEV;
+	v = read_locked(dev, 0x768);
+	return v < 0 || v >= 0xfe ? -EIO : v & 1;
+}
+
+static ssize_t win_lock_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int state;
+
+	mutex_lock(&ec->lock);
+	state = win_locked(dev);
+	mutex_unlock(&ec->lock);
+	if (state < 0)
+		return state;
+	return sysfs_emit(buf, "%d %d\n", state, allow_write);
+}
+
+static ssize_t win_lock_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int before, trigger, i, ret = -ESTALE;
+
+	if (!allow_write || count != 1 || (buf[0] != '0' && buf[0] != '1'))
+		return -EINVAL;
+	before = buf[0] - '0';
+	mutex_lock(&ec->lock);
+	if (ec->win_ready && time_before(jiffies, ec->win_ready)) {
+		ret = -EBUSY;
+		goto out;
+	}
+	if (win_locked(dev) != before)
+		goto out;
+	trigger = read_locked(dev, 0x767);
+	/* Only the persistent RGB fade bit may coexist with a new command. */
+	if (trigger < 0 || (trigger & ~BIT(7))) {
+		ret = -EBUSY;
+		goto out;
+	}
+	ret = write_locked(dev, 0x767, trigger | BIT(0));
+	ec->win_ready = jiffies + msecs_to_jiffies(1500);
+	if (ret)
+		goto out;
+	ret = -EIO;
+	/* Firmware can take a full status refresh (~1 s) under load. */
+	for (i = 0; i < 32; i++) {
+		if (read_locked(dev, 0x767) == trigger && win_locked(dev) == !before) {
+			ret = 0;
+			break;
+		}
+		msleep(20);
+	}
+out:
+	mutex_unlock(&ec->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_ADMIN_RW(win_lock);
+/* Linux uniwill-acpi: EC_ADDR_BIOS_OEM, FN_LOCK_STATUS. This is a
+ * persistent bit in the live EC byte, not the Win toggle register. */
+static ssize_t fn_lock_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int value;
+
+	mutex_lock(&ec->lock);
+	value = read_locked(dev, 0x74e);
+	mutex_unlock(&ec->lock);
+	if (value < 0 || value >= 0xfe)
+		return -EIO;
+	return sysfs_emit(buf, "%d %d\n", !!(value & BIT(4)), allow_write);
+}
+
+static ssize_t fn_lock_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t count)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int old, next, ret, value;
+
+	if (!allow_write || count != 1 || (buf[0] != '0' && buf[0] != '1'))
+		return -EINVAL;
+	mutex_lock(&ec->lock);
+	old = read_locked(dev, 0x74e);
+	ret = -ESTALE;
+	if (old < 0 || old >= 0xfe || !!(old & BIT(4)) != buf[0] - '0')
+		goto out;
+	next = old ^ BIT(4);
+	if (next >= 0xfe)
+		goto out;
+	ret = write_locked(dev, 0x74e, next);
+	value = read_locked(dev, 0x74e);
+	if (ret || value != next) {
+		if (read_locked(dev, 0x74e) == next &&
+		    (write_locked(dev, 0x74e, old) || read_locked(dev, 0x74e) != old))
+			dev_err(dev, "Fn restoration not confirmed\n");
+		ret = -EIO;
+	}
+out:
+	mutex_unlock(&ec->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_ADMIN_RW(fn_lock);
+
+enum {
+	KBD_CAP = 0x766,
+	KBD_TRIGGER = 0x767,
+	KBD_RED = 0x769,
+	KBD_LEVEL = 0x78c,
+};
+
+/* LM_EC_RGB: RGB channels 0..50, four levels, firmware fade.
+ * The trigger and level bytes also contain unrelated peripheral bits. */
+struct kbd_state {
+	u8 rgb[3], level, fade;
+};
+
+static bool kbd_valid(const struct kbd_state *s)
+{
+	return s->rgb[0] <= 50 && s->rgb[1] <= 50 && s->rgb[2] <= 50 &&
+	       s->level <= 4 && s->fade <= 1;
+}
+
+static int kbd_read(struct device *dev, struct kbd_state *s)
+{
+	int v, i;
+
+	v = read_locked(dev, KBD_CAP);
+	if (v < 0 || v == 0xff || !(v & BIT(2)))
+		return -ENODEV;
+	for (i = 0; i < 3; i++) {
+		v = read_locked(dev, KBD_RED + i);
+		if (v < 0)
+			return v;
+		s->rgb[i] = v;
+	}
+	v = read_locked(dev, KBD_LEVEL);
+	if (v < 0)
+		return v;
+	s->level = v >> 5;
+	v = read_locked(dev, KBD_TRIGGER);
+	if (v < 0 || v == 0xff)
+		return -EIO;
+	s->fade = !!(v & BIT(7));
+	return kbd_valid(s) ? 0 : -EIO;
+}
+
+static int kbd_set(struct device *dev, const struct kbd_state *s,
+		   bool color, bool brightness)
+{
+	struct kbd_state actual;
+	int i, v, ret;
+
+	if (color) {
+		for (i = 0; i < 3; i++) {
+			ret = write_locked(dev, KBD_RED + i, s->rgb[i]);
+			if (ret)
+				return ret;
+		}
+		v = read_locked(dev, KBD_TRIGGER);
+		if (v < 0 || v == 0xff || (v & BIT(0)))
+			return -EBUSY;
+		v = (v & ~(BIT(7) | BIT(5))) | (s->fade ? BIT(7) : BIT(5));
+		ret = write_locked(dev, KBD_TRIGGER, v);
+		if (ret)
+			return ret;
+	}
+	if (brightness) {
+		v = read_locked(dev, KBD_LEVEL);
+		if (v < 0 || (v >> 5) > 4)
+			return -EIO;
+		ret = write_locked(dev, KBD_LEVEL, (v & 15) | BIT(4) | (s->level << 5));
+		if (ret)
+			return ret;
+	}
+	for (i = 0; i < 3; i++) {
+		if (!kbd_read(dev, &actual) && !memcmp(&actual, s, sizeof(actual)))
+			return 0;
+		msleep(20);
+	}
+	return -EIO;
+}
+
+static ssize_t keyboard_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	struct kbd_state s;
+	int ret;
+
+	mutex_lock(&ec->lock);
+	ret = kbd_read(dev, &s);
+	mutex_unlock(&ec->lock);
+	if (ret)
+		return ret;
+	return sysfs_emit(buf, "%*phN %u\n", (int)sizeof(s), &s, allow_write);
+}
+
+static ssize_t keyboard_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	struct kbd_state old, expected, next;
+	bool color, brightness;
+	int ret;
+
+	if (!allow_write || count != 20 ||
+	    hex2bin((u8 *)&expected, buf, sizeof(expected)) ||
+	    hex2bin((u8 *)&next, buf + 10, sizeof(next)) || !kbd_valid(&next))
+		return -EINVAL;
+	mutex_lock(&ec->lock);
+	ret = kbd_read(dev, &old);
+	if (ret)
+		goto out;
+	if (memcmp(&old, &expected, sizeof(old))) {
+		ret = -ESTALE;
+		goto out;
+	}
+	color = memcmp(old.rgb, next.rgb, 3) || old.fade != next.fade;
+	brightness = old.level != next.level;
+	ret = kbd_set(dev, &next, color, brightness);
+	if (ret && kbd_set(dev, &old, color, brightness))
+		dev_err(dev, "keyboard restoration not confirmed\n");
+out:
+	mutex_unlock(&ec->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_ADMIN_RW(keyboard);
+static ssize_t fan_boost_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int value;
+
+	mutex_lock(&ec->lock);
+	value = read_locked(dev, MODE);
+	mutex_unlock(&ec->lock);
+	if (value < 0)
+		return value;
+	return sysfs_emit(buf, "%u\n", !!(value & BIT(6)));
+}
+static DEVICE_ATTR_ADMIN_RO(fan_boost);
+INOU_BYTE(custom_byte, CUSTOM_727);
 INOU_BYTE(pwm1_raw, PWM1);
 INOU_BYTE(pwm2_raw, PWM2);
 INOU_BYTE(gpu_temp, GPU_TEMP);
@@ -129,9 +414,7 @@ INOU_BYTE(fan_ctrl, FAN_CTRL);
 INOU_BYTE(fan_split, SPLIT);
 INOU_BYTE(fan_enable, ENABLE);
 
-/* Linux uniwill-acpi and ECSpec disagree about the second low byte.
- * Report raw samples only; reject a high-byte rollover or mode transition.
- */
+/* Keep the alternative ECSpec byte for diagnostic comparisons only. */
 static ssize_t tach_sample_show(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
@@ -158,6 +441,56 @@ static ssize_t tach_sample_show(struct device *dev,
 			  v[0], v[1], v[2], v[4], v[5], v[6]);
 }
 static DEVICE_ATTR_ADMIN_RO(tach_sample);
+
+/* uniwill-acpi: big-endian RPM, not PWM or a period counter. */
+static int inou_rpm(struct device *dev, enum hwmon_sensor_types type,
+		    u32 attr, int channel, long *value)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	static const u16 base[] = { MAIN_HI, SECOND_HI };
+	int hi, lo, check, ret = -ENODATA;
+
+	if (type != hwmon_fan || attr != hwmon_fan_input ||
+	    channel < 0 || channel >= ARRAY_SIZE(base))
+		return -EOPNOTSUPP;
+	mutex_lock(&ec->lock);
+	hi = read_locked(ec->dev, base[channel]);
+	lo = read_locked(ec->dev, base[channel] + 1);
+	check = read_locked(ec->dev, base[channel]);
+	if (hi < 0 || lo < 0 || check < 0) {
+		ret = -EIO;
+	} else if (hi == check && hi < 0xfe) {
+		*value = (hi << 8) | lo;
+		/* A permanently empty register is not a stopped fan. */
+		if (*value)
+			ec->tach_seen |= BIT(channel);
+		if (ec->tach_seen & BIT(channel))
+			ret = 0;
+	}
+	mutex_unlock(&ec->lock);
+	return ret;
+}
+
+static umode_t inou_visible(const void *data, enum hwmon_sensor_types type,
+			    u32 attr, int channel)
+{
+	return type == hwmon_fan && attr == hwmon_fan_input ? 0444 : 0;
+}
+
+static const struct hwmon_ops inou_hwmon_ops = {
+	.is_visible = inou_visible,
+	.read = inou_rpm,
+};
+
+static const struct hwmon_channel_info * const inou_channels[] = {
+	HWMON_CHANNEL_INFO(fan, HWMON_F_INPUT, HWMON_F_INPUT),
+	NULL
+};
+
+static const struct hwmon_chip_info inou_chip = {
+	.ops = &inou_hwmon_ops,
+	.info = inou_channels,
+};
 
 static int fan_flag_read(void *ctx, enum fan_flag flag)
 {
@@ -196,9 +529,128 @@ static int fan_flag_set(void *ctx, enum fan_flag flag, bool on)
 	return ret;
 }
 
+/* PMSC checks CUME before TBME/UFME. Release manual control as well so
+ * firmware can handle the next key press without a userspace listener. */
+static int clear_bit_checked(struct device *dev, u16 offset, u8 mask)
+{
+	int v = read_locked(dev, offset), ret;
+
+	if (v < 0 || v >= 0xfe)
+		return -EIO;
+	if (!(v & mask))
+		return 0;
+	ret = write_locked(dev, offset, v & ~mask);
+	if (ret)
+		return ret;
+	v = read_locked(dev, offset);
+	return v < 0 || (v & mask) ? -EIO : 0;
+}
+
+/* Linux uniwill-acpi FAN_MODE_BOOST and TUXEDO set_full_fan_mode.
+ * The remaining SYSPOWER bits belong to the selected firmware mode. */
+static int set_boost_locked(struct inou *ec, bool on)
+{
+	int old = read_locked(ec->dev, MODE), target, ret;
+
+	lockdep_assert_held(&ec->lock);
+	if (old < 0)
+		return old;
+	switch (old & ~BIT(6)) {
+	case 0:
+	case 0x10:
+	case 0xa0:
+		break;
+	default:
+		return -EIO;
+	}
+	target = on ? old | BIT(6) : old & ~BIT(6);
+	if (old != target) {
+		if (on)
+			ec->boost_owned = true;
+		ret = write_locked(ec->dev, MODE, target);
+		if (ret)
+			return ret;
+		if (read_locked(ec->dev, MODE) != target)
+			return -EIO;
+	}
+	if (!on)
+		ec->boost_owned = false;
+	return 0;
+}
+
+static int release_mode(void *ctx)
+{
+	struct inou *ec = ctx;
+	int ret;
+
+	mutex_lock(&ec->lock);
+	ec->activated = false;
+	if (ec->boost_owned) {
+		ret = set_boost_locked(ec, false);
+		if (ret) {
+			mutex_unlock(&ec->lock);
+			return ret;
+		}
+	}
+	if (ec->guard.state == FAN_BOOST) {
+		mutex_unlock(&ec->lock);
+		return 0;
+	}
+	ret = ec->guard.state == FAN_KEYS ? 0 :
+	      clear_bit_checked(ec->dev, CUSTOM_727, BIT(6));
+	if (!ret)
+		ret = clear_bit_checked(ec->dev, AP_OEM, BIT(0));
+	mutex_unlock(&ec->lock);
+	return ret;
+}
+
+static ssize_t oem_mode_store(struct device *dev, struct device_attribute *attr,
+			      const char *buf, size_t count)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	int old, ret = -EBUSY;
+	u8 target;
+
+	if (!allow_write)
+		return -EPERM;
+	if (sysfs_streq(buf, "balanced"))
+		target = 0;
+	else if (sysfs_streq(buf, "performance"))
+		target = 0x10;
+	else if (sysfs_streq(buf, "power-saver"))
+		target = 0xa0;
+	else
+		return -EINVAL;
+	mutex_lock(&ec->guard.lock);
+	if (atomic_read(&lease_opened) || ec->guard.suspended ||
+	    ec->guard.state != FAN_IDLE || fan_check(&ec->guard, FAN_ENABLE, false) ||
+	    fan_check(&ec->guard, FAN_SPLIT, false))
+		goto out;
+	mutex_lock(&ec->lock);
+	old = read_locked(dev, MODE);
+	mutex_unlock(&ec->lock);
+	ret = -EIO;
+	if (old != 0 && old != 0x10 && old != 0xa0)
+		goto out;
+	ret = release_mode(ec);
+	if (ret)
+		goto out;
+	mutex_lock(&ec->lock);
+	if (old != target)
+		ret = write_locked(dev, MODE, target);
+	if (!ret && read_locked(dev, MODE) != target)
+		ret = -EIO;
+	mutex_unlock(&ec->lock);
+out:
+	mutex_unlock(&ec->guard.lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_WO(oem_mode);
+
 static const struct fan_ops inou_fan_ops = {
 	.read = fan_flag_read,
 	.set = fan_flag_set,
+	.release_mode = release_mode,
 };
 
 static int fan_table_read_locked(struct device *dev, u8 *table)
@@ -282,7 +734,10 @@ static int fan_restore_auto(struct inou *ec)
 		return ret;
 	if (!ec->factory_valid)
 		return 0;
-	return fan_restore_table(ec, ec->factory);
+	ret = fan_restore_table(ec, ec->factory);
+	if (!ret)
+		ec->factory_valid = false;
+	return ret;
 }
 
 /* Default OEM FAN_V3 tables the vendor service writes during its EC
@@ -364,7 +819,7 @@ static int fan_ec_activate(struct inou *ec)
 	value = read_locked(dev, SPLIT);
 	if (value < 0)
 		return value;
-	ret = ec_write_paced(ec, SPLIT, (value | 0x80) & ~0x20 | 0x40, 50);
+	ret = ec_write_paced(ec, SPLIT, ((value | 0x80) & ~0x20) | 0x40, 50);
 	if (ret)
 		return ret;
 	ret = ec_and_paced(ec, ENABLE, 0x03, 50);
@@ -409,7 +864,8 @@ static int fan_apply_staged(struct inou *ec)
 
 	// Never edit the live EC table while our custom curve owns the flags.
 	mutex_lock(&ec->guard.lock);
-	if (ec->guard.state != FAN_IDLE || ec->guard.suspended) {
+	if ((ec->guard.state != FAN_IDLE && ec->guard.state != FAN_KEYS) ||
+	    ec->guard.suspended) {
 		mutex_unlock(&ec->guard.lock);
 		return -EBUSY;
 	}
@@ -425,17 +881,54 @@ static int fan_apply_staged(struct inou *ec)
 	ret = fan_table_read(ec, previous);
 	if (ret)
 		return ret;
+	/* Keep AP_OEM asserted across K -> A. Dropping the key lease here
+	 * would let firmware process presses during the multi-second upload. */
+	mutex_lock(&ec->guard.lock);
+	if (ec->guard.suspended || (ec->guard.state != FAN_IDLE &&
+				    ec->guard.state != FAN_KEYS)) {
+		mutex_unlock(&ec->guard.lock);
+		return -EBUSY;
+	}
+	if (ec->guard.state == FAN_KEYS) {
+		if (ec->boost_owned) {
+			mutex_lock(&ec->lock);
+			ret = set_boost_locked(ec, false);
+			mutex_unlock(&ec->lock);
+			if (ret) {
+				mutex_unlock(&ec->guard.lock);
+				return ret;
+			}
+		}
+		ec->guard.state = FAN_IDLE;
+		cancel_delayed_work(&ec->guard.watchdog);
+		module_put(THIS_MODULE);
+	}
+	mutex_unlock(&ec->guard.lock);
 	if (!READ_ONCE(ec->activated)) {
 		mutex_lock(&ec->lock);
 		if (!ec->activated)
 			ret = fan_ec_activate(ec);
 		mutex_unlock(&ec->lock);
 		if (ret)
-			return ret;
+			goto rollback;
 	}
 	ret = fan_table_write(ec, table);
 	if (ret)
 		goto rollback;
+	/* A cold EC can normalize SYSPOWER during initialization. Compare
+	 * heartbeats against the confirmed post-activation state only. */
+	mutex_lock(&ec->lock);
+	ec->base_mode = read_locked(ec->dev, MODE);
+	ret = read_locked(ec->dev, CUSTOM_727);
+	mutex_unlock(&ec->lock);
+	if (ret < 0 || ret >= 0xfe || !(ret & BIT(6)) ||
+	    (ec->base_mode != 0 && ec->base_mode != 0x10 && ec->base_mode != 0xa0)) {
+		dev_warn(ec->dev, "custom activation rejected: mode=%d custom=%d\n",
+			 ec->base_mode, ret);
+		ret = -EIO;
+		goto rollback;
+	}
+	ec->key_sequence = atomic_read(&mode_keys);
 	ret = fan_begin(&ec->guard);
 	if (ret)
 		goto rollback;
@@ -450,7 +943,12 @@ static int fan_apply_staged(struct inou *ec)
 	return 0;
 
 rollback:
-	fan_restore_table(ec, previous);
+	if (!fan_flag_set(ec, FAN_ENABLE, false) &&
+	    !fan_check(&ec->guard, FAN_ENABLE, false)) {
+		fan_flag_set(ec, FAN_SPLIT, false);
+		release_mode(ec);
+		fan_restore_table(ec, previous);
+	}
 	return ret;
 }
 
@@ -496,6 +994,84 @@ static int fan_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
+/* Receive B0 while leaving the stock mode and both fan flags untouched.
+ * The existing watchdog returns the key to firmware on loss of the owner. */
+static int key_lease(struct inou *ec)
+{
+	struct fan_guard *g = &ec->guard;
+	int ret = -EBUSY, value;
+
+	mutex_lock(&g->lock);
+	if (g->suspended || (g->state != FAN_IDLE && g->state != FAN_KEYS))
+		goto out;
+	if (g->state == FAN_IDLE) {
+		if (fan_check(g, FAN_ENABLE, false) || fan_check(g, FAN_SPLIT, false))
+			goto out;
+		mutex_lock(&ec->lock);
+		value = read_locked(ec->dev, CUSTOM_727);
+		if (value >= 0 && !(value & BIT(6)))
+			value = read_locked(ec->dev, AP_OEM);
+		else
+			value = -EBUSY;
+		if (value < 0 || value >= 0xfe || (value & BIT(0)) ||
+		    !try_module_get(THIS_MODULE)) {
+			mutex_unlock(&ec->lock);
+			goto out;
+		}
+		g->state = FAN_KEYS;
+		ret = write_locked(ec->dev, AP_OEM, value | BIT(0));
+		if (!ret && read_locked(ec->dev, AP_OEM) != (value | BIT(0)))
+			ret = -EIO;
+		mutex_unlock(&ec->lock);
+		if (ret) {
+			fan_restore_locked(g);
+			goto out;
+		}
+	}
+	g->deadline = jiffies + g->timeout;
+	mod_delayed_work(system_wq, &g->watchdog, g->timeout);
+	ret = 0;
+out:
+	mutex_unlock(&g->lock);
+	return ret;
+}
+
+static int fan_boost(struct inou *ec, bool on)
+{
+	struct fan_guard *g = &ec->guard;
+	int ret = -EBUSY;
+
+	mutex_lock(&g->lock);
+	if (g->suspended || g->state == FAN_RECOVERING)
+		goto out;
+	/* A stock system without a saved curve has no key or fan lease. */
+	if (g->state == FAN_IDLE) {
+		if (!on || fan_check(g, FAN_ENABLE, false) ||
+		    fan_check(g, FAN_SPLIT, false) || !try_module_get(THIS_MODULE))
+			goto out;
+		g->state = FAN_BOOST;
+	}
+	mutex_lock(&ec->lock);
+	ret = set_boost_locked(ec, on);
+	if (ret && on && ec->boost_owned)
+		set_boost_locked(ec, false);
+	mutex_unlock(&ec->lock);
+	if (g->state == FAN_BOOST) {
+		if (ret || !on) {
+			int restore = fan_restore_locked(g);
+
+			if (!ret)
+				ret = restore;
+		} else {
+			g->deadline = jiffies + g->timeout;
+			mod_delayed_work(system_wq, &g->watchdog, g->timeout);
+		}
+	}
+out:
+	mutex_unlock(&g->lock);
+	return ret;
+}
+
 static ssize_t fan_write(struct file *file, const char __user *data,
 			 size_t count, loff_t *ppos)
 {
@@ -519,10 +1095,43 @@ static ssize_t fan_write(struct file *file, const char __user *data,
 		return -EFAULT;
 
 	switch (command) {
+	case 'B':
+	case 'b':
+		ret = fan_boost(ec, command == 'B');
+		return ret ? ret : count;
+	case 'K':
+		ret = key_lease(ec);
+		return ret ? ret : count;
 	case 'A':
 		ret = fan_apply_staged(ec);
 		return ret ? ret : count;
 	case 'P':
+		mutex_lock(&ec->guard.lock);
+		if (ec->guard.state == FAN_BOOST) {
+			mutex_lock(&ec->lock);
+			ret = read_locked(ec->dev, MODE);
+			mutex_unlock(&ec->lock);
+			if (ret >= 0 && (ret & BIT(6)) &&
+			    time_before(jiffies, ec->guard.deadline)) {
+				ec->guard.deadline = jiffies + ec->guard.timeout;
+				ret = 0;
+			} else {
+				ret = fan_restore_locked(&ec->guard) ?: -ESTALE;
+			}
+			mutex_unlock(&ec->guard.lock);
+			return ret ? ret : count;
+		}
+		mutex_unlock(&ec->guard.lock);
+		mutex_lock(&ec->lock);
+		ret = read_locked(ec->dev, MODE);
+		if (ret >= 0 && ec->boost_owned)
+			ret &= ~BIT(6);
+		mutex_unlock(&ec->lock);
+		if (ret != ec->base_mode)
+			dev_warn(ec->dev, "mode changed during cooling: %d -> %d\n",
+				 ec->base_mode, ret);
+		if (ret != ec->base_mode || atomic_read(&mode_keys) != ec->key_sequence)
+			return fan_restore_auto(ec) ?: -ESTALE;
 		ret = fan_heartbeat(&ec->guard);
 		return ret ? ret : count;
 	case 'R':
@@ -576,6 +1185,12 @@ static struct notifier_block inou_pm = {
 };
 
 static struct attribute *inou_attrs[] = {
+	&dev_attr_win_lock.attr, &dev_attr_fn_lock.attr,
+	&dev_attr_keyboard.attr,
+	&dev_attr_mux_status.attr,
+	&dev_attr_fan_boost.attr,
+	&dev_attr_mode_keys.attr,
+	&dev_attr_oem_mode.attr, &dev_attr_custom_byte.attr,
 	&dev_attr_mode_byte.attr, &dev_attr_pwm1_raw.attr, &dev_attr_pwm2_raw.attr,
 	&dev_attr_gpu_temp.attr, &dev_attr_fan_ctrl.attr, &dev_attr_fan_split.attr,
 	&dev_attr_fan_enable.attr, &dev_attr_fan_version.attr,
@@ -627,6 +1242,17 @@ static int inou_probe(struct platform_device *pdev)
 	mutex_init(&ec->lock);
 	fan_guard_init(&ec->guard, &inou_fan_ops, ec, FAN_TIMEOUT_MS);
 	platform_set_drvdata(pdev, ec);
+	mutex_lock(&ec->lock);
+	ret = read_locked(dev, FAN_CTRL);
+	mutex_unlock(&ec->lock);
+	if (ret >= 0 && ret < 0xfe && (ret & BIT(6))) {
+		struct device *hwmon;
+
+		hwmon = devm_hwmon_device_register_with_info(dev, "mechrevo_inou",
+							     ec, &inou_chip, NULL);
+		if (IS_ERR(hwmon))
+			dev_warn(dev, "tachometers unavailable: %ld\n", PTR_ERR(hwmon));
+	}
 	WRITE_ONCE(inou_ec, ec);
 	return 0;
 }
@@ -663,6 +1289,24 @@ static struct platform_driver inou_driver = {
 	},
 };
 
+/* Linux uniwill-wmi.h: PERFORMANCE_MODE_TOGGLE. Never cycle twice:
+ * only leave an active lease, keep the firmware-selected mode. */
+static void mode_notify(struct wmi_device *wdev, union acpi_object *obj)
+{
+	if (obj && obj->type == ACPI_TYPE_INTEGER && obj->integer.value == 0xb0)
+		atomic_inc(&mode_keys);
+}
+
+static const struct wmi_device_id mode_ids[] = {
+	{ "ABBC0F72-8EA1-11D1-00A0-C90629100000", NULL }, {}
+};
+static struct wmi_driver mode_driver = {
+	.driver.name = "mechrevo-mode-key",
+	.id_table = mode_ids,
+	.notify = mode_notify,
+};
+static bool mode_registered;
+
 static int __init inou_init(void)
 {
 	int ret;
@@ -673,11 +1317,15 @@ static int __init inou_init(void)
 	ret = platform_driver_register(&inou_driver);
 	if (ret)
 		misc_deregister(&fan_misc);
+	else if (allow_write && READ_ONCE(inou_ec))
+		mode_registered = !wmi_driver_register(&mode_driver);
 	return ret;
 }
 
 static void __exit inou_exit(void)
 {
+	if (mode_registered)
+		wmi_driver_unregister(&mode_driver);
 	platform_driver_unregister(&inou_driver);
 	misc_deregister(&fan_misc);
 }

@@ -1,3 +1,6 @@
+mod logging;
+mod quick;
+mod touchpad;
 use gtk::{gdk, gio, glib, prelude::*};
 use std::{cell::Cell, fs, path::PathBuf, rc::Rc};
 use webkit2gtk::{
@@ -18,6 +21,10 @@ fn preferences() -> PathBuf {
     glib::user_config_dir().join(folder).join("ui.json")
 }
 
+pub(crate) fn identity_cache() -> PathBuf {
+    preferences().with_file_name("identity.json")
+}
+
 fn settings() -> serde_json::Value {
     fs::read(preferences())
         .ok()
@@ -28,8 +35,12 @@ fn settings() -> serde_json::Value {
 fn document() -> String {
     let settings = settings();
     let data = serde_json::json!({
-        "version": VERSION.replace("-beta.1"," b"),
+        "version": VERSION,
         "prefs": settings,
+        "identity": fs::read(identity_cache())
+            .ok()
+            .and_then(|v| serde_json::from_slice::<serde_json::Value>(&v).ok())
+            .unwrap_or_default(),
         "curves": curves::initial(),
         "templates": curves::templates(),
         "locale": glib::language_names().first().map(|s|s.as_str()),
@@ -112,7 +123,9 @@ fn activate(app: &gtk::Application) {
     create_window(app);
 }
 
-fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
+fn create_window(
+    app: &gtk::Application,
+) -> (gtk::ApplicationWindow, WebView, Rc<desktop::Desktop>) {
     gtk::Window::set_default_icon_name(ID);
     let window = gtk::ApplicationWindow::new(app);
     window.set_title(NAME);
@@ -158,6 +171,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
     let weak = window.downgrade();
     let web = view.downgrade();
     let reader = monitor::Reader::new();
+    monitor::watch_power(&window, web.clone());
     let changing = Rc::new(Cell::new(false));
     let rates = rates::Rates::default();
     let cancel = rates.clone();
@@ -170,9 +184,12 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
         };
         let message = value.to_string();
         match message.as_str() {
-            "sample" => reader.request(&w, &web),
+            "sample" | "sample:quick" | "sample:additional" | "sample:power" | "sample:resume" => {
+                reader.request(&w, &web, &message)
+            }
             "openCurve" => curves::open(&w, &web),
             "restoreCurve" => curves::restore(&web),
+            "boost:on" | "boost:off" => curves::boost(&web, message == "boost:on"),
             "rates" => rates.query(web.clone()),
             "rateKeep" => rates.finish(true),
             "rateCancel" => rates.finish(false),
@@ -187,7 +204,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
             }
             _ => {
                 if let Some(json) = message.strip_prefix("saveCurve:") {
-                    curves::save(&web, json);
+                    curves::save(&w, &web, json);
                 } else if let Some(json) = message.strip_prefix("applyCurve:") {
                     curves::apply(&web, json);
                 } else if let Some(request) = message.strip_prefix("desktop:") {
@@ -195,6 +212,15 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
                 } else if let Some(request) = message.strip_prefix("rate:") {
                     rates.start(web.clone(), changing.clone(), request.into());
                 } else if message.starts_with("profile:")
+                    || message.starts_with("mux:")
+                    || message.starts_with("keyboard:")
+                    || message.starts_with("touchpad:")
+                    || message.starts_with("mic:")
+                    || message.starts_with("win:")
+                    || message.starts_with("fnLock:")
+                    || message.starts_with("cpuMenu:")
+                    || message.starts_with("camera:")
+                    || message.starts_with("setup:")
                     || message.starts_with("oem:")
                     || message.starts_with("brightness:")
                     || message.starts_with("charging:")
@@ -222,6 +248,14 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
                             );
                         }
                     }
+                } else {
+                    logging::event(
+                        "unknown_ui_message",
+                        serde_json::json!({
+                            "kind": message.split(':').next().unwrap_or("unknown"),
+                            "length": message.len(),
+                        }),
+                    );
                 }
             }
         }
@@ -231,7 +265,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
     view.load_html(&document(), None);
     window.add(&view);
     window.show_all();
-    (window, view)
+    (window, view, desktop)
 }
 
 fn toggle_maximized(window: &gtk::ApplicationWindow) {
@@ -249,7 +283,18 @@ mod probe;
 mod profiles;
 mod rates;
 fn main() -> glib::ExitCode {
+    logging::install_panic_hook();
+    logging::event(
+        "process_start",
+        serde_json::json!({
+            "version": VERSION,
+            "arch": std::env::consts::ARCH,
+            "kernel": fs::read_to_string("/proc/sys/kernel/osrelease")
+                .ok().map(|value| value.trim().to_owned()),
+        }),
+    );
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rate-trial")) {
+        logging::event("process_finish", serde_json::json!({"mode": "rate_trial"}));
         return rates::guard(&std::env::args().nth(2).unwrap_or_default());
     }
     if std::env::args_os()
@@ -257,6 +302,7 @@ fn main() -> glib::ExitCode {
         .eq([std::ffi::OsString::from("probe")])
     {
         probe::run();
+        logging::event("process_finish", serde_json::json!({"mode": "probe"}));
         return glib::ExitCode::SUCCESS;
     }
     gdk::set_allowed_backends("wayland,x11");
@@ -264,7 +310,12 @@ fn main() -> glib::ExitCode {
     glib::set_application_name(NAME);
     let app = gtk::Application::new(Some(ID), Default::default());
     app.connect_activate(activate);
-    app.run()
+    let result = app.run();
+    logging::event(
+        "process_finish",
+        serde_json::json!({"exit": result.value()}),
+    );
+    result
 }
 
 #[cfg(test)]
@@ -281,7 +332,7 @@ mod tests {
         app.register(None::<&gio::Cancellable>).unwrap();
         save("{broken").unwrap();
         assert!(settings().is_null());
-        let (w, v) = create_window(&app);
+        let (w, v, desktop) = create_window(&app);
         let ctx = glib::MainContext::default();
         ctx.block_on(async {
             let wait = |ms| glib::timeout_future(std::time::Duration::from_millis(ms));
@@ -317,12 +368,22 @@ mod tests {
                     let draft = curves::read(&PathBuf::from(file)).unwrap();
                     run(&format!("importCurve({});true",serde_json::to_string(&draft).unwrap())).await.unwrap();
                 }
-                for id in ["home", "system","caps", "power", "mode","cpu","gpu", "curve","auto","display","additional", "light", "settings", "console","report","search","zh-light"] {
+                for id in ["home", "system", "power", "profiles","mode","cpu","gpu", "curve","auto","general","display","quick","additional", "light", "settings", "console","report","search","zh-light"] {
                     let script=if id=="zh-light"{"prefs.lang='zh-CN';prefs.theme='bright';go('home');true".to_string()}else{format!("go('{id}');true")};
                     run(&script).await.unwrap();
+                    if id=="profiles" {run("batteryTab='linuxTab';go('power');true").await.unwrap();}
                     if id=="home"{run("$('.tile').focus();true").await.unwrap();}
                     if id=="curve" {run("$('[data-point=\"4\"]')?.click();true").await.unwrap();}
                     wait(260).await;
+                    if matches!(id,"quick"|"additional") {
+                        let field = if id=="quick" {"mic"} else {"setup"};
+                        let ready = format!("data?.{field} !== undefined");
+                        for _ in 0..50 {
+                            if run(&ready).await.unwrap().to_string()=="true" {break;}
+                            wait(100).await;
+                        }
+                        assert_eq!(run(&ready).await.unwrap().to_string(),"true","no sample for {id}");
+                    }
                     let surface = v
                         .snapshot_future(SnapshotRegion::Visible, SnapshotOptions::NONE)
                         .await
@@ -335,6 +396,7 @@ mod tests {
                         .unwrap()
                         .savev(dir.join(format!("{id}.png")), "png", &[])
                         .unwrap();
+                    if id=="profiles" {run("batteryTab='overview';true").await.unwrap();}
                     if id=="curve" {run("curveAction('reset');true").await.unwrap();}
                 }
             }
@@ -353,26 +415,52 @@ mod tests {
             assert_eq!(stored["lang"], "zh-CN");
             assert_eq!(settings(),stored);
             assert_eq!(stored["motion"],true);
-            run("go('curve');importCurve({version:1,source:'test',cpu:[{up:55,down:48,duty:61}],gpu:[]});$('[data-action=\"saveCurve\"]').click();true").await.unwrap();
-            for _ in 0..50 {
-                if run("pendingCurve===null && !dirtyCurve()").await.unwrap().to_string()=="true" {break;}
-                wait(20).await;
-            }
-            assert_eq!(curves::initial()["cpu"][0]["duty"],61);
-            v.load_html(&document(), None);
-            wait(100).await;
-            while v.is_loading() {wait(25).await;}
-            assert_eq!(run("go('cool');$('[data-point]').getAttribute('aria-valuenow')").await.unwrap().to_string(),"61");
-            run("go('auto');true").await.unwrap();
-            wait(100).await;
-            assert_eq!(settings()["coolingTab"],"auto");
+            let request = run(r#"(() => {
+                go("curve");
+                importCurve({version:1,source:'test',cpu:[{up:55,down:48,duty:61}],gpu:[{up:67,down:50,duty:72}]});
+                const bridge = window.webkit.messageHandlers.ui, post = bridge.postMessage;
+                let message;
+                bridge.postMessage = m => message = m;
+                try {
+                    $('[data-action="saveCurve"]').click();
+                    curveSaved(null);
+                    if (!dirtyCurve() || pendingCurve) return "cancel lost changes";
+                    $('[data-action="saveCurve"]').click();
+                    return message;
+                } finally { bridge.postMessage = post; }
+            })()"#).await.unwrap().to_string();
+            let export = path.with_file_name("profile.json");
+            curves::store(&export, request.strip_prefix("saveCurve:").unwrap()).unwrap();
+            let profile = serde_json::json!(curves::read(&export).unwrap());
+            assert_eq!(profile["cpu"][0]["duty"],61);
+            assert_eq!(profile["gpu"][0]["duty"],72);
+            assert!(curves::initial().is_null());
+            assert_eq!(run(r#"(() => {
+                curveSaved(true);
+                app.templates.balanced = {version:1,source:"Gaming",cpu:[{up:45,down:40,duty:35}],gpu:[]};
+                measure({...data, oemMode:"balanced"});
+                const reset = $('[data-action="reset"]');
+                if (dirtyCurve() || reset.disabled || draft.cpu[0].duty !== 61) return "export";
+                reset.click();
+                return curvePreset === "local" && draft.cpu[0].duty === 35 && !$('[data-action="reset"]').disabled;
+            })()"#).await.unwrap().to_string(),"true");
             v.load_html(&document(), None);
             wait(100).await;
             while v.is_loading() {wait(25).await;}
             assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
-            fs::remove_file(path.with_file_name("curves.json")).unwrap();
+            run("go('auto');true").await.unwrap();
+            wait(100).await;
+            assert!(settings().get("coolingTab").is_none());
+            v.load_html(&document(), None);
+            wait(100).await;
+            while v.is_loading() {wait(25).await;}
+            assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
+            if std::env::var_os("MECHREVO_VERIFY_TRAY").is_some() {
+                desktop::verify_tray(&w, &v, &desktop).await;
+            }
+            fs::remove_file(export).unwrap();
             fs::remove_file(&path).unwrap();
-            fs::remove_dir(path.parent().unwrap()).unwrap();
+            fs::remove_dir_all(path.parent().unwrap()).unwrap();
             w.close();
         });
     }

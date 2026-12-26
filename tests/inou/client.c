@@ -64,5 +64,5 @@ int main(int argc, char **argv)
 		return send_request("FAN_AUTO");
 	if (!strcmp(argv[1], "caps"))
 		return send_request("FAN_CAPS");
-	return 2;
+	return send_request(argv[1]);
 }

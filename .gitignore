@@ -9,6 +9,7 @@
 !/build.rs
 !/src/
 !/crates/
+!/driver/
 !/tests/
 !/locales/
 !/assets/
@@ -21,6 +22,7 @@
 analysis/
 design/
 ControlCenterX_*/
+/mechrevo-linux-control-center/
 *.[mM][dD]
 *.markdown
 *.mdx

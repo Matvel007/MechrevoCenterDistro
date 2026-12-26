@@ -19,7 +19,11 @@ fn charge_access(path: &Path, valid: bool) -> Access {
         return Access::Writable;
     }
     // Never elevate an executable from a user installation.
-    if [CHARGE_HELPER, "/usr/bin/pkexec"].iter().all(|p| {
+    if [CHARGE_HELPER].iter().all(|p| {
+        std::fs::symlink_metadata(p).is_ok_and(|m| {
+            m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0 && m.mode() & 0o001 != 0
+        })
+    }) && crate::find_program("pkexec").is_some_and(|p| {
         std::fs::symlink_metadata(p).is_ok_and(|m| {
             m.is_file() && m.uid() == 0 && m.mode() & 0o022 == 0 && m.mode() & 0o001 != 0
         })

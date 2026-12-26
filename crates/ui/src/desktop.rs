@@ -13,6 +13,96 @@ use webkit2gtk::{WebView, WebViewExt};
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const ITEM: &str = "/StatusNotifierItem";
+const MENU: &str = "/Menu";
+
+fn tray_label(id: &str) -> String {
+    let lang = fs::read(preferences().with_file_name("ui.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v["lang"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "en".into());
+    let xml = match lang.as_str() {
+        "ru" => include_str!("../../../locales/ru.xml"),
+        "zh-CN" => include_str!("../../../locales/zh-CN.xml"),
+        _ => include_str!("../../../locales/en.xml"),
+    };
+    roxmltree::Document::parse(xml)
+        .ok()
+        .and_then(|doc| {
+            doc.descendants()
+                .find(|n| n.attribute("id") == Some(id))
+                .and_then(|node| node.text())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| id.to_owned())
+}
+
+type MenuNode = (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>);
+
+fn menu_layout() -> (u32, MenuNode) {
+    let startup_active = startup(None).unwrap_or(false);
+    let item = |id: i32, label: String, kind: Option<&str>, checked: Option<bool>| {
+        let mut properties = HashMap::new();
+        properties.insert("label".to_owned(), label.to_variant());
+        properties.insert("enabled".to_owned(), true.to_variant());
+        properties.insert("visible".to_owned(), true.to_variant());
+        if let Some(kind) = kind {
+            properties.insert("type".to_owned(), kind.to_variant());
+        }
+        if let Some(checked) = checked {
+            properties.insert("toggle-type".to_owned(), "checkmark".to_variant());
+            properties.insert("toggle-state".to_owned(), (checked as i32).to_variant());
+        }
+        (id, properties, Vec::<glib::Variant>::new())
+    };
+    let children = vec![
+        item(1, tray_label("trayShow"), None, None).to_variant(),
+        item(2, String::new(), Some("separator"), None).to_variant(),
+        item(3, tray_label("trayAutostart"), None, Some(startup_active)).to_variant(),
+        item(4, tray_label("trayEnabled"), None, Some(true)).to_variant(),
+        item(5, String::new(), Some("separator"), None).to_variant(),
+        item(6, tray_label("trayExit"), None, None).to_variant(),
+    ];
+    let root = (0i32, HashMap::<String, glib::Variant>::new(), children);
+    (1u32, root)
+}
+
+fn menu_event(
+    id: i32,
+    web: &glib::SendWeakRef<WebView>,
+    window: &glib::SendWeakRef<gtk::ApplicationWindow>,
+) {
+    match id {
+        1 => {
+            if let Some(window) = window.upgrade() {
+                window.present();
+            }
+        }
+        3 => script(
+            &web.upgrade()
+                .map(|view| view.downgrade())
+                .unwrap_or_default(),
+            &format!(
+                "trayMenuAction('startup',{})",
+                !startup(None).unwrap_or(false)
+            ),
+        ),
+        4 => script(
+            &web.upgrade()
+                .map(|view| view.downgrade())
+                .unwrap_or_default(),
+            "trayMenuAction('tray',false)",
+        ),
+        6 => {
+            if let Some(window) = window.upgrade() {
+                if let Some(app) = window.application() {
+                    app.quit();
+                }
+            }
+        }
+        _ => {}
+    }
+}
 
 fn startup_path() -> PathBuf {
     let base = if cfg!(test) {
@@ -114,7 +204,10 @@ async fn registered(bus: &gio::DBusConnection) -> bool {
         .is_some_and(|items| items.contains(&format!("{name}{ITEM}")))
 }
 
-async fn register(window: glib::WeakRef<gtk::ApplicationWindow>) -> Option<gio::DBusConnection> {
+async fn register(
+    window: glib::WeakRef<gtk::ApplicationWindow>,
+    web: glib::WeakRef<WebView>,
+) -> Option<gio::DBusConnection> {
     // Private connection: closing it removes only this item from the watcher.
     let address =
         gio::dbus_address_get_for_bus_sync(gio::BusType::Session, None::<&gio::Cancellable>)
@@ -136,14 +229,64 @@ async fn register(window: glib::WeakRef<gtk::ApplicationWindow>) -> Option<gio::
       <property name="Status" type="s" access="read"/>
       <property name="IconName" type="s" access="read"/>
       <property name="ItemIsMenu" type="b" access="read"/>
+      <property name="Menu" type="o" access="read"/>
     </interface></node>"#).ok()?;
+    let menu_info = gio::DBusNodeInfo::for_xml(
+        r#"<node><interface name="com.canonical.dbusmenu">
+      <method name="GetLayout"><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="as" direction="in"/><arg type="u" direction="out"/><arg type="(ia{sv}av)" direction="out"/></method>
+      <method name="GetGroupProperties"><arg type="ai" direction="in"/><arg type="as" direction="in"/><arg type="a(ia{sv})" direction="out"/></method>
+      <method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method>
+      <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
+      <property name="Version" type="u" access="read"/>
+      <property name="TextDirection" type="s" access="read"/>
+      <property name="Status" type="s" access="read"/>
+      <property name="IconThemePath" type="s" access="read"/>
+    </interface></node>"#,
+    )
+    .ok()?;
     let weak = glib::SendWeakRef::from(window);
+    let menu_window = weak.clone();
+    let menu_web = glib::SendWeakRef::from(web);
+    bus.register_object(
+        MENU,
+        &menu_info.lookup_interface("com.canonical.dbusmenu")?,
+        move |_, _, _, _, method, parameters, invocation| match method {
+            "GetLayout" => {
+                let (revision, node) = menu_layout();
+                invocation.return_value(Some(&(revision, node).to_variant()));
+            }
+            "GetGroupProperties" => {
+                invocation.return_value(Some(
+                    &(Vec::<(i32, HashMap<String, glib::Variant>)>::new(),).to_variant(),
+                ));
+            }
+            "AboutToShow" => invocation.return_value(Some(&(false,).to_variant())),
+            "Event" => {
+                if let Some((id, _, _, _)) = parameters.get::<(i32, String, glib::Variant, u32)>() {
+                    menu_event(id, &menu_web, &menu_window);
+                }
+                invocation.return_value(None);
+            }
+            _ => invocation.return_value(None),
+        },
+        |_, _, _, _, key| match key {
+            "Version" => 3u32.to_variant(),
+            "TextDirection" => "ltr".to_variant(),
+            "Status" => "normal".to_variant(),
+            "IconThemePath" => "".to_variant(),
+            _ => "".to_variant(),
+        },
+        |_, _, _, _, _, _| false,
+    )
+    .ok()?;
     bus.register_object(
         ITEM,
         &info.lookup_interface("org.kde.StatusNotifierItem")?,
-        move |_, _, _, _, _, _, invocation| {
+        move |_, _, _, _, method, _parameters, invocation| {
             if let Some(window) = weak.upgrade() {
-                window.present();
+                if method != "ContextMenu" {
+                    window.present();
+                }
             }
             invocation.return_value(None);
         },
@@ -152,6 +295,8 @@ async fn register(window: glib::WeakRef<gtk::ApplicationWindow>) -> Option<gio::
             "Title" => NAME.to_variant(),
             "Status" => "Active".to_variant(),
             "ItemIsMenu" => false.to_variant(),
+            "Menu" => glib::Variant::parse(Some(glib::VariantTy::OBJECT_PATH), "'/Menu'")
+                .unwrap_or_else(|_| MENU.to_variant()),
             _ => ID.to_variant(),
         },
         |_, _, _, _, _, _| false,
@@ -212,6 +357,74 @@ pub struct Desktop {
     busy: Cell<bool>,
 }
 
+#[cfg(test)]
+pub async fn verify_tray(window: &gtk::ApplicationWindow, view: &WebView, state: &Desktop) {
+    let run = |code: &str| view.evaluate_javascript_future(code, None, None);
+    assert_eq!(
+        run("go('settings');page").await.unwrap().to_string(),
+        "settings"
+    );
+    let item = register(window.downgrade(), view.downgrade())
+        .await
+        .expect("tray host");
+    let name = item.unique_name().unwrap();
+    state.tray.replace(Some(item.clone()));
+    window.close();
+    glib::timeout_future(std::time::Duration::from_millis(200)).await;
+    assert!(!window.is_visible() && registered(&item).await);
+    let bus = gio::bus_get_future(gio::BusType::Session).await.unwrap();
+    // Plasma only builds a tray menu when Menu is an object path and GetLayout
+    // answers (u revision, (ia{sv}av) item) as two separate arguments.
+    let menu = call(
+        &bus,
+        &name,
+        ITEM,
+        "org.freedesktop.DBus.Properties",
+        "Get",
+        ("org.kde.StatusNotifierItem", "Menu").to_variant(),
+    )
+    .await
+    .expect("tray menu property");
+    assert_eq!(
+        menu.get::<(glib::Variant,)>().unwrap().0.type_().as_str(),
+        "o"
+    );
+    let layout = call(
+        &bus,
+        &name,
+        MENU,
+        "com.canonical.dbusmenu",
+        "GetLayout",
+        (0i32, 1i32, Vec::<String>::new()).to_variant(),
+    )
+    .await
+    .expect("tray menu layout");
+    assert_eq!(layout.child_value(0).type_().as_str(), "u");
+    assert_eq!(layout.child_value(1).type_().as_str(), "(ia{sv}av)");
+    call(
+        &bus,
+        &name,
+        ITEM,
+        "org.kde.StatusNotifierItem",
+        "Activate",
+        (0i32, 0i32).to_variant(),
+    )
+    .await
+    .expect("tray activation");
+    assert!(window.is_visible());
+    assert_eq!(
+        run("page + ':' + document.querySelectorAll('.tile').length")
+            .await
+            .unwrap()
+            .to_string(),
+        "home:6"
+    );
+    state.tray.take();
+    item.close_future().await.unwrap();
+    assert!(alert(NAME.to_owned()).await);
+    println!("StatusNotifier: hide, activate, Notify OK");
+}
+
 fn script(web: &glib::WeakRef<WebView>, code: &str) {
     if let Some(view) = web.upgrade() {
         view.evaluate_javascript(code, None, None, None::<&gio::Cancellable>, |_| {});
@@ -222,9 +435,11 @@ impl Desktop {
     pub fn attach(window: &gtk::ApplicationWindow, web: glib::WeakRef<WebView>) -> Rc<Self> {
         let state = Rc::new(Self::default());
         let close = state.clone();
+        let hidden_view = web.clone();
         window.connect_delete_event(move |w, _| {
             if close.tray.borrow().as_ref().is_some_and(|b| !b.is_closed()) {
                 w.hide();
+                script(&hidden_view, "trayHome()");
                 glib::Propagation::Stop
             } else {
                 glib::Propagation::Proceed
@@ -299,7 +514,7 @@ impl Desktop {
             };
             let mut pending=None;
             if want_tray && state.tray.borrow().is_none() {
-                if has_tray {pending=register(window).await;}
+                if has_tray {pending=register(window, web.clone()).await;}
                 if pending.is_none(){error="noTray";has_tray=false;}
             }
             if want_alerts && !has_alerts && request=="alerts:on" {error="noAlerts";}

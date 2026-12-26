@@ -27,6 +27,8 @@ for pass in 1 2; do
     test "$(readlink -f "$d/driver")" = /sys/bus/platform/drivers/mechrevo-inou
     grep 'd3100000-d3100fff : mechrevo-inou' /proc/iomem
     test "$(cat "$d/mode_byte")" = 16
+    test "$(cat "$d/win_lock")" = "0 0"
+    if printf 0 >"$d/win_lock"; then exit 1; fi
     test "$(cat "$d/pwm1_raw")" = 56
     test "$(cat "$d/pwm2_raw")" = 71
     test "$(cat "$d/fan_ctrl")" = 64
@@ -37,6 +39,9 @@ for pass in 1 2; do
         if read -r sample <"$d/tach_sample"; then exit 1; fi
     fi
     test "$(cat "$d/tach_sample")" = "10 07 ea 08 0f 55"
+    test "$(cat "$d"/hwmon/hwmon*/fan1_input)" = 2026
+    test "$(cat "$d"/hwmon/hwmon*/fan2_input)" = 2063
+    echo INOU-RPM-OK
     status=$(/mechrevo-oem --fan-status) || {
         cat "$d/firmware_node/hid" "$d/firmware_node/status"
         ls -l /sys/bus/wmi/devices
@@ -60,17 +65,49 @@ done
 # Guarded FAN_V3 writer: stage, apply, heartbeat, watchdog, restore.
 insmod /mechrevo_inou.ko allow_write=1
 test "$(cat /sys/module/mechrevo_inou/parameters/allow_write)" = Y
+if printf 1 >"$d/win_lock"; then exit 1; fi
+printf 0 >"$d/win_lock"
+test "$(cat "$d/win_lock")" = "1 1"
+if printf 1 >"$d/win_lock"; then exit 1; fi
+sleep 2
+printf 1 >"$d/win_lock"
+test "$(cat "$d/win_lock")" = "0 1"
+echo INOU-WIN-OK
+test "$(cat "$d/fn_lock")" = "0 1"
+if printf 1 >"$d/fn_lock"; then exit 1; fi
+printf 0 >"$d/fn_lock"
+test "$(cat "$d/fn_lock")" = "1 1"
+printf 1 >"$d/fn_lock"
+test "$(cat "$d/fn_lock")" = "0 1"
+echo INOU-FN-OK
 mkdir -p /dev
 rm -f /dev/mechrevo-fan
 mknod /dev/mechrevo-fan c $(cat /sys/class/misc/mechrevo-fan/dev | tr : ' ')
 exec 3<>/dev/mechrevo-fan
+printf K >&3
+printf B >&3
+test "$(cat "$d/mode_byte")" = 80
+test "$(cat "$d/fan_boost")" = 1
+printf b >&3
+test "$(cat "$d/mode_byte")" = 16
+test "$(cat "$d/custom_byte")" = 0
+test "$(cat "$d/fan_enable")" = 3
+if echo balanced >"$d/oem_mode"; then exit 1; fi
+printf R >&3
 test -e /dev/zero || mknod /dev/zero c 1 5
 dd if=/dev/zero bs=96 count=1 2>/dev/null >&3
 printf A >&3
 test "$(cat "$d/fan_split")" = 192
 test "$(cat "$d/fan_enable")" = 4
+test "$(cat "$d/custom_byte")" = 64
+if echo balanced >"$d/oem_mode"; then exit 1; fi
 # No heartbeat: the five-second watchdog must restore automatic flags.
+printf B >&3
+printf P >&3
+test "$(cat "$d/fan_boost")" = 1
 sleep 6
+test "$(cat "$d/fan_boost")" = 0
+test "$(cat "$d/custom_byte")" = 0
 test "$(cat "$d/fan_split")" = 64
 test "$(cat "$d/fan_enable")" = 0
 # Apply again; heartbeat keeps it active; R restores factory settings.
@@ -85,7 +122,13 @@ test "$(cat "$d/fan_split")" = 64
 test "$(cat "$d/fan_enable")" = 0
 exec 3>&-
 # End-to-end service test: lease, heartbeat over the five-second timeout, FAN_AUTO.
-mkdir -p /run/mechrevo
+mkdir -p /run/mechrevo /var/lib/mechrevo
+# Simulate only the WMI event counter. The EC, lease and daemon remain real.
+mkdir /key-driver
+touch /key-driver/ABBC0F72-test
+mount -o bind /key-driver /sys/bus/wmi/drivers/mechrevo-mode-key
+echo 0 >/keys
+mount -o bind /keys "$d/mode_keys"
 /mechrevo-oem >/dev/console 2>&1 &
 oem_pid=$!
 i=0
@@ -100,17 +143,67 @@ case "$caps" in
     *write=enabled*) ;;
     *) exit 1 ;;
 esac
+test "$(/client 'APPLY balanced')" = "OK balanced"
+test "$(/client 'FAN_BOOST ON')" = "ERR boostFailed"
+test "$(cat "$d/fan_boost")" = 0
+test "$(/client 'FAN_BOOST ON')" = "OK on"
+test "$(/client COOLING)" = "OK balanced 1:200 2:200"
+test "$(/client 'FAN_BOOST OFF')" = "OK off"
+test "$(/client 'APPLY performance')" = "OK performance"
 test "$(/client apply)" = "OK applied"
 test "$(cat "$d/fan_split")" = 192
 test "$(cat "$d/fan_enable")" = 4
 sleep 6
 test "$(cat "$d/fan_split")" = 192
 test "$(cat "$d/fan_enable")" = 4
+test "$(/client GET)" = "OK custom"
+test "$(/client 'FAN_BOOST ON')" = "OK on"
+test "$(/client GET)" = "OK custom"
+test "$(/client 'FAN_BOOST OFF')" = "OK off"
+test "$(cat "$d/fan_enable")" = 4
+echo INOU-BOOST-OK
+test "$(/client CAPS)" = "OK performance balanced performance power-saver"
+test "$(/client 'APPLY invalid')" = "ERR failed"
+test "$(/client GET)" = "OK custom"
+test "$(/client 'APPLY performance')" = "OK performance"
+test "$(cat "$d/custom_byte")" = 0
+test "$(cat "$d/fan_enable")" = 0
+test "$(/client 'APPLY power-saver')" = "OK power-saver"
+test "$(cat "$d/mode_byte")" = 160
+test "$(/client 'APPLY balanced')" = "OK balanced"
+test "$(/client apply)" = "OK applied"
 test "$(/client auto)" = "OK auto"
+test "$(/client GET)" = "OK balanced"
+test -s /var/lib/mechrevo/applied-v1.json
+kill "$oem_pid"
+wait "$oem_pid" 2>/dev/null || true
+rm -f /run/mechrevo/oem.sock
+/mechrevo-oem >/dev/console 2>&1 &
+oem_pid=$!
+sleep 1
+test "$(/client GET)" = "OK balanced"
+test "$(cat "$d/fan_enable")" = 0
+key=0
+test "$(/client 'FAN_BOOST ON')" = "OK on"
+for target in performance power-saver power-saver custom balanced performance power-saver custom balanced; do
+    key=$((key + 1))
+    printf '%s' "$key" | dd of=/keys conv=notrunc 2>/dev/null
+    sleep 0.2
+    actual=$(/client GET)
+    echo "BUTTON $key $actual"
+    test "$actual" = "OK $target"
+    test "$(cat "$d/fan_boost")" = 0
+    if test "$target" = custom; then
+        sleep 2
+        test "$(/client GET)" = "OK custom"
+    fi
+done
 test "$(cat "$d/fan_split")" = 64
 test "$(cat "$d/fan_enable")" = 0
 kill "$oem_pid"
 wait "$oem_pid" 2>/dev/null || true
+umount "$d/mode_keys"
+umount /sys/bus/wmi/drivers/mechrevo-mode-key
 echo INOU-SERVICE-OK
 rmmod mechrevo_inou
 echo INOU-WRITER-OK

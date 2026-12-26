@@ -1,6 +1,8 @@
 //! Linux inventory, measurements and narrowly scoped power-supply controls.
+pub mod camera;
 mod graphics;
 mod lighting;
+pub mod mux;
 mod power;
 mod sensors;
 
@@ -11,6 +13,27 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
+
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    if name.is_empty() || name.contains('/') {
+        return None;
+    }
+    std::env::var_os("PATH")?
+        .to_string_lossy()
+        .split(':')
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|path| {
+            fs::metadata(path).is_ok_and(|meta| {
+                meta.is_file() && {
+                    use std::os::unix::fs::PermissionsExt;
+                    meta.permissions().mode() & 0o111 != 0
+                }
+            })
+        })
+}
 
 pub use graphics::Gpu;
 pub use lighting::Zone;
@@ -48,6 +71,7 @@ fn attribute(path: &Path) -> Access {
 pub struct Snapshot {
     pub vendor: Option<String>,
     pub model: Option<String>,
+    pub serial: Option<String>,
     pub bios: Option<String>,
     pub os: Option<String>,
     pub kernel: Option<String>,
@@ -59,6 +83,7 @@ pub struct Snapshot {
     pub controller_gpu_temp: Option<f64>,
     pub total_bytes: Option<u64>,
     pub used_bytes: Option<u64>,
+    pub disks: Vec<Disk>,
     pub gpus: Vec<Gpu>,
     pub fans: Vec<Fan>,
     pub fan_controls: Vec<FanControl>,
@@ -66,6 +91,37 @@ pub struct Snapshot {
     pub power: Power,
     pub features: Vec<Feature>,
     pub lighting: Vec<Zone>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Disk {
+    pub name: String,
+    pub model: Option<String>,
+    pub bytes: Option<u64>,
+}
+
+fn disks(root: &Path) -> Vec<Disk> {
+    entries(&root.join("sys/block"))
+        .into_iter()
+        .filter_map(|dir| {
+            let name = name(&dir).to_owned();
+            if ["loop", "ram", "zram", "fd", "sr"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                || dir.join("partition").exists()
+            {
+                return None;
+            }
+            let sectors = text(dir.join("size"))?.trim().parse::<u64>().ok()?;
+            Some(Disk {
+                name,
+                model: text(dir.join("device/model"))
+                    .map(|v| v.trim().to_owned())
+                    .filter(|v| !v.is_empty()),
+                bytes: sectors.checked_mul(512),
+            })
+        })
+        .collect()
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
@@ -247,6 +303,7 @@ impl Monitor {
             lighting,
             vendor: dmi(root, "sys_vendor"),
             model: dmi(root, "product_name").or_else(|| dmi(root, "board_name")),
+            serial: dmi(root, "product_serial"),
             bios: dmi(root, "bios_version"),
             os,
             kernel: text(root.join("proc/sys/kernel/osrelease")),
@@ -258,6 +315,7 @@ impl Monitor {
             controller_gpu_temp,
             total_bytes,
             used_bytes,
+            disks: disks(root),
             fans,
             fan_controls,
             pwm,

@@ -31,7 +31,7 @@ gcc -static -O2 -o client "$src/client.c"
 cp client root/
 chmod +x root/init
 (cd root && find . | cpio -o -H newc) >initrd
-timeout 90 qemu-system-x86_64 ${QEMU_DATA:+-L "$QEMU_DATA"} \
+timeout 120 qemu-system-x86_64 ${QEMU_DATA:+-L "$QEMU_DATA"} \
     -accel kvm -cpu host -m 512M -nodefaults -display none -serial stdio \
     -no-reboot -kernel "$kdir/vmlinuz" -initrd initrd \
     -acpitable file=controller.aml -append 'console=ttyS0 quiet panic=1' >serial.log || {

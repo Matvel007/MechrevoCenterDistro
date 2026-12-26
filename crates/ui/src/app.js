@@ -2,7 +2,13 @@
 const $ = (q) => document.querySelector(q),
   main = $("main"),
   header = $("header");
-const send = (msg) => window.webkit.messageHandlers.ui.postMessage(msg);
+const send = (msg) => {
+  if (msg === "sample") {
+    if ($('[data-live="mic"]')) msg = "sample:quick";
+    else if ($('[data-live="setup"]')) msg = "sample:additional";
+  }
+  window.webkit.messageHandlers.ui.postMessage(msg);
+};
 const dict = Object.fromEntries(
   Object.entries(app.xml).map(([lang, xml]) => [
     lang,
@@ -19,7 +25,6 @@ const locale = app.locale || navigator.language;
 const prefs = {
   lang: /^ru/i.test(locale) ? "ru" : /^zh/i.test(locale) ? "zh-CN" : "en",
   motion: true,
-  coolingTab: "auto",
   interval: 2,
   startup: false,
   tray: false,
@@ -32,7 +37,6 @@ const prefs = {
 for (const [k, allowed] of Object.entries({
   lang: Object.keys(languages),
   motion: [true, false],
-  coolingTab: ["auto", "curve"],
   interval: [1, 2, 5],
   startup: [true, false],
   tray: [true, false],
@@ -58,9 +62,9 @@ function log(message, level = "INFO") {
   if (page === "console" && $("#log")) showLog();
 }
 let toastTimer;
-function notify(key) {
+function notify(key, message = t(key)) {
   const o = $("output");
-  o.textContent = t(key);
+  o.textContent = message;
   o.classList.add("visible");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => o.classList.remove("visible"), 1900);
@@ -77,13 +81,30 @@ function desktopDone(status, error = "") {
   for (const key of ["startup", "tray", "alerts"]) {
     if (status[key] != null) prefs[key] = status[key];
   }
-  if (page === "settings") render();
+  syncControls();
   send("save:" + JSON.stringify(prefs));
 }
 function trayLost() {
   prefs.tray = false;
-  if (page === "settings") render();
+  syncControls();
   notify("trayLost");
+}
+function trayHome() {
+  if ($("#rateDialog")) {
+    clearInterval(countdown);
+    send("rateCancel");
+    $("#rateDialog").remove();
+  }
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  previous = "home";
+  generalTab = "display";
+  batteryTab = "overview";
+  go("home");
+}
+function trayMenuAction(action, enabled) {
+  if (action === "startup" || action === "tray") {
+    send(`desktop:${action}:${enabled ? "on" : "off"}`);
+  }
 }
 window.onerror = (msg, url, line, col, error) =>
   log(`${line}:${col}: ${msg}${error?.stack ? ` ${error.stack}` : ""}`, "ERROR");
@@ -91,12 +112,13 @@ window.onunhandledrejection = (e) => log(String(e.reason), "ERROR");
 window.__mcdDebug = () => JSON.stringify([historyPoints.length, events.filter((e) => e.includes("  ERROR  "))]);
 const categories = ["general", "perf", "cool", "power", "light", "system"];
 const processors = ["cpu", "gpu"],
-  performanceTabs = ["mode", "spc"],
+  performanceTabs = ["mode", ...processors],
   coolTabs = ["curve", "auto"];
 let page = "home",
   previous = "home",
   generalTab = "display",
-  batteryTab = "overview";
+  batteryTab = "overview",
+  pendingPage = null;
 const label = (id) => t(id === "intensity" ? "brightness" : id);
 const svg = (d, cls = "", size = 24) =>
   `<svg class="${cls}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -137,8 +159,7 @@ const btn = (key, content = t(key), cls = "") =>
 const tool = (k) =>
   `<button class="tool ${page === k ? "accent" : ""}" data-action="${k}" aria-label="${t(k)}" title="${t(k)}">${icon(k)}</button>`;
 function chrome() {
-  const preview = ["auto", "curve", "light"].includes(page);
-  header.innerHTML = `${btn("home", logo + "MechrevoCenterDistro", "brand")}${preview ? `<small title="${t("notice")}">${t("preview")}</small>` : ""}
+  header.innerHTML = `${btn("home", logo + "MechrevoCenterDistro", "brand")}
  <div class="drag"></div>${btn("search", icon("search") + `<span>${t("search")}</span><kbd>Ctrl K</kbd>`, "finder")}
  ${tool("settings")}${tool("console")}<i></i>${["min", "max", "close"].map(tool).join("")}`;
 }
@@ -169,20 +190,30 @@ function select(id, options, disabled = false) {
   );
 }
 const range = (
-  id,
+  id, step = 1,
 ) => `<label class="range">${line(label(id), `<b class="accent" id="${id}">${state[id]}%</b>`)}
- <input type="range" min="0" max="100" data-key="${id}" value="${state[id]}" style="--pct:${state[id]}%"></label>`;
+ <input type="range" min="0" max="100" step="${step}" data-key="${id}" value="${state[id]}" style="--pct:${state[id]}%"></label>`;
 const choice = (id, v, html, cls = "") =>
   `<button data-key="${id}" data-value="${v}" aria-pressed="${v === (prefs[id] ?? state[id])}" class="${cls}">${html}</button>`;
 let changingProfile = false;
-let manualProfile = false;
-function automation(next, previousOnline) {
-  if (!prefs.autoProfiles || manualProfile || next?.power?.online == null ||
-      previousOnline == null || next.power.online === previousOnline || changingProfile) return;
-  const target = next.power.online ? prefs.acProfile : prefs.batteryProfile;
-  if (!next.profiles?.includes(target) || next.profile === target) return;
+let lastOnline, autoReason;
+let sourceChanged = false;
+function automation(next) {
+  const online = next.power.online;
+  if (online == null) return;
+  if (lastOnline != null && online !== lastOnline) sourceChanged = prefs.autoProfiles;
+  lastOnline = online;
+  // Reconcile against a fresh sample after any in-flight change, never a queued target.
+  if (!prefs.autoProfiles || !sourceChanged || changingProfile || !next.profiles?.length) return;
+  sourceChanged = false;
+  const target = online ? prefs.acProfile : prefs.batteryProfile;
+  if (next.profile === target) return;
+  if (!next.profiles.includes(target)) {
+    log(t("profileUnavailable", valueText("acProfile", target)), "ERROR");
+    return;
+  }
   changingProfile = true;
-  log(`${t("autoSwitch")}: ${t(next.power.online ? "ac" : "dc")} → ${valueText("acProfile", target)}`, "INFO");
+  autoReason = { online, target };
   send(`profile:${target}`);
 }
 function profileCards() {
@@ -196,6 +227,7 @@ function profileCards() {
   );
 }
 function oemCards() {
+  const custom = fanCustomActive() || data?.fanStatus?.includes("custom=true");
   const writable = data?.oemModes ?? [];
   const choices = [...writable];
   if (data?.oemMode && !choices.includes(data.oemMode)) choices.unshift(data.oemMode);
@@ -204,21 +236,35 @@ function oemCards() {
     ...choices.map((id) => {
       const key = { "power-saver": "eco", balanced: "balanced", performance: "turbo" }[id];
       const locked = !writable.includes(id);
-      return `<button class="card" data-oem="${id}" aria-pressed="${data.oemMode === id}" ${locked || changingProfile ? "disabled" : ""}><div class="symbol">${profileIcons[key]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(locked ? "oemReadOnly" : key + "Info")}</p></div></button>`;
+      return `<button class="card" data-oem="${id}" aria-pressed="${!custom && data.oemMode === id}" ${locked || changingProfile ? "disabled" : ""}><div class="symbol">${profileIcons[key]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(locked ? "oemReadOnly" : key + "Info")}</p></div></button>`;
     }),
-    `<button class="card locked" disabled>${icon("lock")}<div><strong>${t("customMode")}</strong><p>${t("customModeInfo")}</p></div></button>`,
+    `<button class="card" data-action="curve" aria-pressed="${!!custom}" ${!fanWriteEnabled() || changingProfile ? "disabled" : ""}><div class="symbol">${tileIcons.cool}</div><div><strong>${t("customMode")}</strong><p>${t(fanWriteEnabled() ? "customModeInfo" : "fanWriteUnverified")}</p></div></button>`,
   );
 }
 function profileDone(key) {
   changingProfile = false;
-  notify(key);
-  log(t(key), key === "profileChanged" ? "INFO" : "ERROR");
-  if (key === "profileChanged") notifyNative(key);
+  const ok = key === "profileChanged";
+  let message = t(key);
+  if (autoReason) {
+    const reason = t(autoReason.online ? "autoAc" : "autoBattery", valueText("acProfile", autoReason.target));
+    message = ok ? reason : `${reason} — ${message}`;
+    autoReason = null;
+  } else if (ok && prefs.autoProfiles) {
+    change("autoProfiles", false, false);
+    message = t("manualApplied");
+  }
+  notify(key, message);
+  log(message, ok ? "INFO" : "ERROR");
+  if (prefs.alerts) send(`desktop:notify:${message}`);
   send("sample");
-  if (page === "mode") render();
+  if (["mode", "power", "settings"].includes(page)) render();
 }
 function oemModeDone(key) {
   changingProfile = false;
+  if (key === "oemModeChanged" && !editingCurve() && curvePreset !== "local") {
+    curvePreset = "auto";
+    loadedMode = null;
+  }
   if (key !== "oemModeChanged") notify(key);
   send("sample");
 }
@@ -246,29 +292,20 @@ function performanceView() {
     panel(h("cpuLoad") + live("loadView")),
   );
 }
-function spcView() {
-  return panel(
-    h("spcSettings") +
-      `<p>${t("spcInfo")}</p>` +
-      lockedToggle("spcCpu") +
-      lockedToggle("spcGpu") +
-      lockedButton("spcUnavailable"),
-  );
-}
 const toggleOnly = (id) =>
   `<button role="switch" aria-label="${label(id)}" aria-checked="${prefs[id] ?? state[id]}" data-toggle="${id}"></button>`;
 const lockedToggle = (id, desc) =>
   row(
     id,
-    `<button class="locked" role="switch" aria-label="${label(id)}" aria-checked="false" data-toggle="${id}" disabled>${icon("lock")}</button>`,
+    `<button role="switch" aria-label="${label(id)}" aria-checked="false" data-toggle="${id}" disabled></button>`,
     desc ?? "unsupported",
   );
 const lockedButton = (id) =>
-  `<button class="secondary locked" disabled>${icon("lock")}${t(id)}</button>`;
+  `<button class="secondary" disabled>${t(id)}</button>`;
 const lockedSelect = (id, options) =>
   row(
     id,
-    `<span class="locked-control">${icon("lock")}<select aria-label="${label(id)}" disabled>${options.map((v) => `<option>${valueText(id, v)}</option>`).join("")}</select></span>`,
+    `<select aria-label="${label(id)}" disabled>${options.map((v) => `<option>${valueText(id, v)}</option>`).join("")}</select>`,
     "unsupported",
   );
 function processor(i) {
@@ -276,7 +313,7 @@ function processor(i) {
     panel(live(i ? "gpuView" : "cpuView", "processor")),
     panel(
       h(i ? "graphics" : "power") +
-        row(i ? "graphics" : "linux", i ? t("none") : live("profileName", "accent")) +
+        (i ? live("panelGpu") : row("linux", live("profileName", "accent"))) +
         row(i ? "tgp" : "pl", t("none")) +
         `<p>${t("firmware")}</p>` +
         btn("mode", t("mode"), "primary"),
@@ -289,13 +326,15 @@ function cooling() {
     return grid(
       `<div class="rotor">${app.art.fan}</div>`,
       panel(
-        h("autoTitle") + live("fanControl") + live("pwmRows") + live("fanRows") + btn("curve", t("curveTitle"), "primary"),
+        h("autoTitle") + live("fanControl") + live("fanBoost") + live("pwmRows") + live("fanRows") + btn("curve", t("curveTitle"), "primary"),
       ),
     );
   return curveEditor();
 }
 function power() {
-  const tabs = ["overview", "charging", "powerFeatures"];
+  const tabs = ["overview", "linuxTab"];
+  if (hasChargeControls()) tabs.splice(1, 0, "charging");
+  if (!tabs.includes(batteryTab)) batteryTab = "overview";
   return `<nav class="subtabs">${tabs.map((tab) => `<button data-tab="battery:${tab}" class="${batteryTab === tab ? "active" : ""}">${t(tab)}</button>`).join("")}</nav>${live("powerView", "stack")}`;
 }
 let changingCharge = false;
@@ -375,16 +414,17 @@ function showRates(next) {
   if (!box || $("#rateDialog")) return;
   if (next?.token && next.token === rates?.token && box.children.length) return;
   rates = next;
+  const target = rates?.name ? `<p class="accent">${text(rates.name)}</p>` : "";
   if (!rates || rates.modes.length < 2) {
-    box.innerHTML = `<p>${t(rates ? "singleRate" : "noRates")}</p>`;
+    box.innerHTML = target + `<p>${t(rates ? "singleRate" : "noRates")}</p>`;
     return;
   }
-  box.innerHTML = `<div class="segments">${rates.modes
+  box.innerHTML = target + `<div class="segments">${rates.modes
     .map(
       ([id, hz]) =>
         `<button data-rate="${id}" aria-pressed="${id === rates.active}">${t("hz", fmt(hz, 2))}</button>`,
     )
-    .join("")}</div><p>${t("rateHint")}</p>`;
+    .join("")}</div>`;
 }
 function startRate(id) {
   if (!rates || id === rates.active || !rates.modes.some((m) => m[0] === id) || $("#rateDialog")) return;
@@ -422,17 +462,56 @@ function rateDone(key) {
   notify(key);
   log(t(key), ["rateKept", "rateRestored"].includes(key) ? "INFO" : "ERROR");
   if (["rateKept", "rateRestored"].includes(key)) notifyNative(key);
-  if (page === "display") send("rates");
+  if ($("#rates")) send("rates");
   send("sample");
 }
 function scheduleRates() {
   clearInterval(rateTimer);
-  if (page !== "display" || document.hidden) return;
+  if (!$("#rates") || document.hidden) return;
   const refresh = () => {
     if (!$("#rateDialog")) send("rates");
   };
   refresh();
   rateTimer = setInterval(refresh, 5000);
+}
+let muxBusy = false;
+function muxControls() {
+  const m = data?.mux;
+  const pending = m && m.active !== m.requested;
+  const key = v => v === 4 ? "hybrid" : "dgpuOnly";
+  const buttons = [4, 2].map(v => {
+    const disabled = !m?.writable || pending || muxBusy || m.active === v;
+    return `<button data-mux="${v === 4 ? "hybrid" : "dgpu"}" aria-pressed="${m?.active === v}" ${disabled ? "disabled" : ""}>${t(key(v))}</button>`;
+  }).join("");
+  const hint = !m ? "gpuModeInfo" : !m.writable ? "muxReadOnly" : muxBusy ? "loading" :
+    m.failed ? "muxMismatch" : pending ? "muxPending" : "muxHint";
+  return `<div class="segments">${buttons}</div><p>${t(hint, pending ? t(key(m.requested)) : "")}</p>` +
+    (pending && m.writable ? `<div class="actions"><button class="secondary" data-mux="cancel" ${muxBusy ? "disabled" : ""}>${t("muxUndo")}</button>` +
+      (m.failed ? "" : `<button class="primary" data-mux="restart" ${muxBusy ? "disabled" : ""}>${t("muxRestart")}</button>`) + `</div>` : "");
+}
+function askMux(action) {
+  if (muxBusy || !data?.mux?.writable || $("#muxDialog")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "muxDialog";
+  dialog.innerHTML = `<h2>${t("gpuMode")}</h2><p>${action === "restart" ? t("muxRestartConfirm") : action === "cancel" ? t("muxUndo") :
+    t("muxConfirm", t(action === "hybrid" ? "hybrid" : "dgpuOnly"))}</p>
+    <div class="actions"><button class="secondary">${t("close")}</button><button class="primary">${t(action === "restart" ? "muxRestart" : "apply")}</button></div>`;
+  dialog.onclose = () => dialog.remove();
+  dialog.querySelector(".secondary").onclick = () => dialog.close();
+  dialog.querySelector(".primary").onclick = () => {
+    dialog.close();
+    muxBusy = true;
+    render();
+    send("mux:" + action);
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function muxDone(key) {
+  muxBusy = false;
+  log(t(key), ["muxSaved","muxCancelled"].includes(key) ? "INFO" : "ERROR");
+  notify(key);
+  send("sample");
 }
 function display() {
   return grid(
@@ -447,13 +526,45 @@ function display() {
         line(`<label for="panelLevel">${t("brightness")}</label>`, '<b class="accent" id="panelValue"></b>') +
         '<input type="range" min="1" max="100" id="panelLevel" disabled><p id="panelHint"></p>' +
         live("backlights") +
-        panel(h("gpuMode") + lockedSelect("gpuMode", ["hybrid", "dgpuOnly"]) + `<p>${t("gpuModeInfo")}</p>`),
+        panel(h("gpuMode") + live("panelGpu") + live("muxControls")),
       "spread",
     ),
   );
 }
+let winBusy = false;
+function winDone(key) {
+  notify(key);
+  log(t(key), key === "winApplied" ? "INFO" : "ERROR");
+  send("sample");
+  setTimeout(() => {
+    winBusy = false;
+    const region = $('[data-live="win"]');
+    if (region) {
+      region.innerHTML = region._last = regions.win();
+      send("sample");
+    }
+  }, 1550);
+}
+let quickBusy = false;
+function quickDone(key) {
+  quickBusy = false;
+  notify(key);
+  log(t(key), ["micApplied", "setupApplied", "cameraApplied", "fnApplied", "menuApplied"].includes(key) ? "INFO" : "ERROR");
+  for (const el of document.querySelectorAll('[data-live="setup"],[data-live="mic"],[data-live="camera"],[data-live="cpuMenu"],[data-live="fnLock"]')) el._last = null;
+  send("sample");
+}
+function quickToggle(action, label, active, hint) {
+  return line(`<div>${t(label)}<p>${hint}</p></div>`,
+    `<button role="switch" aria-label="${t(label)}" aria-checked="${active}" data-action="${action}" ${quickBusy ? "disabled" : ""}></button>`, "row");
+}
+function additional() {
+  return grid(
+    panel(h("setupTitle") + live("setup")),
+    panel(h("advancedBios") + live("cpuMenu")),
+  );
+}
 function general() {
-  const tabs = { display, quick: quickSwitch, additional: () => panel(lockedToggle("advancedBios", "biosPending")) };
+  const tabs = { display, quick: quickSwitch, additional };
   return `<nav class="subtabs">${Object.keys(tabs).map((tab) => `<button data-tab="general:${tab}" class="${generalTab === tab ? "active" : ""}">${t(tab)}</button>`).join("")}</nav>${tabs[generalTab]()}`;
 }
 const palette = [
@@ -467,7 +578,39 @@ const palette = [
   "#ac85f4",
   "#ff84cc",
 ];
+let keyboardBusy = false;
+let lastLevel = 100;
+const hexByte = n => n.toString(16).padStart(2, "0");
+function keyboardDraft() {
+  const rgb = state.color.slice(1).match(/../g).map(c => hexByte(Math.round(parseInt(c, 16) * 50 / 255)));
+  return rgb.join("") + hexByte(state.keyboard ? Math.round(state.intensity / 25) : 0) +
+    (state.effect === "spectrum" ? "01" : "00");
+}
+function readKeyboard() {
+  const token = data?.keyboard?.token;
+  if (!token) {
+    Object.assign(state, sample);
+    return;
+  }
+  const [r,g,b,level,fade] = token.match(/../g).map(s => parseInt(s,16));
+  state.color = "#" + [r,g,b].map(n => hexByte(Math.round(n * 255 / 50))).join("");
+  state.keyboard = level > 0;
+  state.intensity = level * 25;
+  if (level) lastLevel = state.intensity;
+  state.effect = fade ? "spectrum" : "static";
+}
+function keyboardDone(key) {
+  keyboardBusy = false;
+  notify(key);
+  log(t(key), key === "keyboardApplied" ? "INFO" : "ERROR");
+  if (page === "light") {
+    readKeyboard();
+    render();
+  }
+  send("sample");
+}
 function lighting() {
+  const k = data?.keyboard;
   return grid(
     panel(
       line(h("keyboard"),`<small>${t("zone")}</small>`) +
@@ -476,15 +619,16 @@ function lighting() {
       "keys",
     ),
     panel(
-      h("preview") + toggle("keyboard") +
-        select("effect", ["static", "breathe", "spectrum"]) +
-        range("intensity") +
+      (k ? "" : h("preview")) + toggle("keyboard") +
+        select("effect", k ? ["static", "spectrum"] : ["static", "breathe", "spectrum"]) +
+        range("intensity", k ? 25 : 1) +
         line(h("color"), `<b class="accent" id="hex">${state.color.toUpperCase()}</b>`) +
         `<div class="colors">${palette.map((c) => choice("color", c, `<i style="background:${c}" aria-label="${c}"></i>`)).join("")}</div><input type="range" aria-label="${t("color")}" id="hue" min="0" max="360" value="${hue(state.color)}">` +
         line(
           `<label class="custom">${t("custom")}<input type="color" data-key="color" value="${state.color}"></label>`,
-          btn("reset", t("reset"), "accent"),
-        ),
+          k ? "" : btn("reset", t("reset"), "accent"),
+        ) + (k ? line(btn("reset", t("reset"), "accent"),
+          `<button class="primary" data-action="applyKeyboard" disabled>${t("apply")}</button>`) : ""),
     ),
   );
 }
@@ -498,6 +642,9 @@ function hue(hex) {
 function tint() {
   const board = $(".board");
   if (board) {
+    const apply = $('[data-action="applyKeyboard"]');
+    if (apply) apply.disabled = keyboardBusy || !data?.keyboard?.writable || keyboardDraft() === data.keyboard.token;
+    board.classList.toggle("spectrum", state.keyboard && state.effect === "spectrum");
     board.style.setProperty("--led", state.keyboard ? state.color : "#48555c");
     board.style.opacity = state.keyboard ? 0.3 + state.intensity * 0.007 : 0.5;
     $("#hex").textContent = state.color.toUpperCase();
@@ -508,25 +655,28 @@ function tint() {
   }
 }
 function system() {
-  return grid(
-    panel(h("device") + live("hardware", "details")),
-    panel(h("monitor") + live("systemMeters") + btn("report", t("report"), "primary")),
-  );
+  return panel(h("device") + live("hardware", "details") + btn("report", t("report"), "primary"));
+}
+let padBusy = false;
+function padDone(key) {
+  padBusy = false;
+  notify(key);
+  log(t(key), key === "padApplied" ? "INFO" : "ERROR");
+  const region = $('[data-live="pad"]');
+  if (region) region._last = null;
+  send("sample");
 }
 function quickSwitch() {
   return grid(
     panel(
       h("quickSwitch") +
-        lockedToggle("winKeyLock") +
-        lockedToggle("fnKeyLock") +
-        lockedToggle("copilotKeyLock") +
+        live("pad") +
+        live("mic") +
+        live("camera") +
         row("osd", `<button role="switch" aria-label="${t("osd")}" aria-checked="${!prefs.osd}" data-toggle="osd"></button>`),
     ),
-    panel(
-      h("spcSettings") +
-        `<p>${t("unsupported")}</p>` +
-        lockedButton("spcUnavailable"),
-    ),
+    `<div class="stack">${panel(h("keyboard") + live("win") +
+        live("fnLock"))}</div>`,
   );
 }
 function settings() {
@@ -547,11 +697,10 @@ const index = {
   mode: ["mode", "linux", "eco", "balanced", "perf"],
   curve: ["curveTitle", "fans", "boost", "openCurve", "saveCurve"],
   power: [
-    "charging",
     "charge",
-    "start",
-    "end",
-    "chargeType",
+    "autoProfiles",
+    "acProfile",
+    "batteryProfile",
     "wear",
     "cycles",
     "voltage",
@@ -559,21 +708,19 @@ const index = {
     "battery",
   ],
   general: ["general", "display", "quickSwitch"],
-  additional: ["additional", "advancedBios"],
+  additional: ["additional", "advancedBios", "cpuMenu", "setupNext"],
   display: ["rate", "brightness", "internalPanel"],
-  quick: ["quickSwitch", "winKeyLock", "fnKeyLock", "copilotKeyLock", "osd"],
-  spc: ["spcSettings", "spcCpu", "spcGpu"],
+  quick: ["quickSwitch", "lightTouchpad", "micMute", "camera", "winKeyLock", "fnKeyLock", "osd"],
   light: ["color", "keyboard", "effect", "effects", "breathe", "lightingZones", "lightBar", "lightLogo"],
   settings: ["lang", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
   cpu: ["cpu", "linux", "limits"],
   gpu: ["gpu", "graphics", "vram"],
   auto: ["autoTitle"],
   system: ["device", "memory", "export"],
-  caps: ["caps", "fanSensors", "keyboardLight", "constraints"],
   console: ["console", "log"],
 };
 function category(k) {
-  return performanceTabs.includes(k) ? "perf" : coolTabs.includes(k) ? "cool" : k === "caps" ? "system" : k;
+  return performanceTabs.includes(k) ? "perf" : coolTabs.includes(k) ? "cool" : k;
 }
 function results(query = "") {
   const q = query.trim().toLocaleLowerCase();
@@ -598,7 +745,7 @@ function reportText() {
     ...gpus().map((g) => `${g.name}: ${temperature(g.temp)} · ${percent(g.load)}`),
     ...batteries().flatMap((b) => [
       `${b.id}: ${percent(b.percent)} · ${statusName(b.status)} · ${t("wear")}: ${percent(b.wear)}`,
-      ...["charging", "start", "end"].map((op) => {
+      ...["charging", "start", "end"].filter(op => chargeValue(b, op) != null).map((op) => {
         const v = chargeValue(b, op);
         return `${t(op)}: ${v == null ? t("none") : op === "charging" ? v : percent(v)} · ${t(chargeAccess(b, op))}`;
       }),
@@ -627,7 +774,6 @@ function showLog() {
 const views = {
   home,
   mode: performanceView,
-  spc: spcView,
   cpu: () => processor(0),
   gpu: () => processor(1),
   curve: cooling,
@@ -638,30 +784,38 @@ const views = {
   light: lighting,
   system,
   quick: quickSwitch,
-  caps: () => live("capabilities", "details"),
   settings,
   console: consoleView,
   report: consoleView,
   search,
 };
 function go(id) {
-  if (id === "additional") {
-    generalTab = id;
-    id = "general";
-  }
+  const entering = category(id) !== category(page);
+  const requestedGeneralTab = ["additional", "quick"].includes(id) ? id : null;
+  if (id === "light") readKeyboard();
+  if (requestedGeneralTab) id = "general";
+  if (id === "general" && entering && !requestedGeneralTab) generalTab = "display";
+  if (requestedGeneralTab) generalTab = requestedGeneralTab;
+  if (id === "perf" && entering) id = "mode";
+  if (id === "cool" && entering) id = "auto";
+  if (id === "power" && entering) batteryTab = "overview";
+  if (id === "system" && entering) id = "system";
   if (id === "perf") id = "mode";
-  if (id === "cool") id = prefs.coolingTab;
+  if (id === "cool") id = "auto";
   if (!views[id]) return;
-  if (coolTabs.includes(id) && prefs.coolingTab !== id) {
-    prefs.coolingTab = id;
-    send("save:" + JSON.stringify(prefs));
-  }
   if (
     ["search", "console", "settings", "report"].includes(id) &&
     !["search", "console", "settings", "report"].includes(page)
   )
     previous = page;
   if (page === id && ["settings", "console"].includes(id)) id = previous;
+  const hardwarePage = ["general", "perf", "cool", "power", "light", "system"].includes(category(id));
+  if (!data && hardwarePage) {
+    page = id;
+    pendingPage = id;
+    send("sample");
+    return;
+  }
   page = id;
   log(t(page));
   render();
@@ -675,7 +829,7 @@ function render() {
   document.body.className = "dark";
   document.body.classList.toggle("still", !prefs.motion || !app.motion || document.hidden);
   chrome();
-  const tabs = { perf: performanceTabs, cool: coolTabs, system: ["system", "caps"] }[category(page)];
+  const tabs = { perf: performanceTabs, cool: coolTabs }[category(page)];
   const tabName = (k) => (processors.includes(k) ? k.toUpperCase() : t(k === "system" ? "device" : k));
   main.dataset.page = page;
   const title =
@@ -689,6 +843,10 @@ function render() {
           "title",
         );
   main.innerHTML = title + views[page]();
+  // Fresh markup already holds the current regions; remember it so the next
+  // sample does not replace identical nodes (and replay switch animations).
+  for (const el of main.querySelectorAll("[data-live]")) el._last = regions[el.dataset.live]();
+  if ($('[data-live="mic"],[data-live="setup"]')) send("sample");
   if (page === "curve") syncCurve();
   scheduleRates();
   syncBrightness();
@@ -698,6 +856,16 @@ function render() {
   if (page === "search") $("input").focus();
   tint();
   updateDragRegion();
+}
+function syncControls() {
+  for (const el of document.querySelectorAll("[data-toggle]")) {
+    const key = el.dataset.toggle;
+    if (Object.hasOwn(prefs, key)) el.setAttribute("aria-checked", String(prefs[key]));
+  }
+  for (const el of document.querySelectorAll("[data-key]")) {
+    const key = el.dataset.key;
+    if (Object.hasOwn(prefs, key)) el.value = prefs[key];
+  }
 }
 // Fit text to the actual WebKit content area, including fractional desktop zoom.
 function fitDashboard() {
@@ -720,11 +888,30 @@ function updateDragRegion() {
 }
 new ResizeObserver(updateDragRegion).observe(header);
 function change(k, v, repaint = true) {
+  if (page === "light" && data?.keyboard && ["keyboard","color","effect","intensity"].includes(k)) {
+    if (k === "intensity") {
+      state.intensity = Number(v);
+      state.keyboard = state.intensity > 0;
+      if (state.keyboard) lastLevel = state.intensity;
+    } else if (k === "keyboard") {
+      state.keyboard = v;
+      state.intensity = v ? lastLevel : 0;
+    } else {
+      state[k] = v;
+      if (k === "color") state.effect = "static";
+      if (!state.keyboard) {
+        state.keyboard = true;
+        state.intensity = lastLevel;
+      }
+    }
+    render();
+    return;
+  }
   if (["startup", "tray", "alerts"].includes(k)) {
     send(`desktop:${k}:${v ? "on" : "off"}`);
     return;
   }
-  if (k === "autoProfiles") manualProfile = false;
+  if (k === "autoProfiles") sourceChanged = false;
   const target = Object.hasOwn(prefs, k) ? prefs : state;
   if (typeof target[k] === "number") v = Number(v);
   target[k] = v;
@@ -732,11 +919,27 @@ function change(k, v, repaint = true) {
   log(`${label(k)}: ${valueText(k, v)}`, target === prefs ? "INFO" : "DEMO");
   if (k === "interval") schedule();
   if (repaint) render();
+  else syncControls();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { key, value, toggle, action } = b.dataset;
+  if (b.dataset.mux) {
+    if (!b.disabled) askMux(b.dataset.mux);
+    return;
+  }
+  if (action === "fanBoost") {
+    if (boostPending || b.disabled) return;
+    boostPending = true;
+    b.disabled = true;
+    send(b.getAttribute("aria-checked") === "true" ? "boost:off" : "boost:on");
+    return;
+  }
+  if (page === "mode" && action === "curve" && !editingCurve()) {
+    curvePreset = "local";
+    followCurve(true);
+  }
   if (action === "restoreCurve") {
     send("restoreCurve");
     return;
@@ -773,13 +976,12 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.oem) {
     const id = b.dataset.oem;
-    if (changingProfile || !data?.oemModes?.includes(id) || data.oemMode === id) return;
+    if (changingProfile || !data?.oemModes?.includes(id) || b.getAttribute("aria-pressed") === "true") return;
     changingProfile = true;
     send("oem:" + id);
   } else if (b.dataset.profile) {
     const id = b.dataset.profile;
     if (changingProfile || !data?.profiles?.includes(id) || data.profile === id) return;
-    manualProfile = true;
     changingProfile = true;
     document.querySelectorAll("[data-profile]").forEach((el) => (el.disabled = true));
     send("profile:" + id);
@@ -787,13 +989,45 @@ document.addEventListener("click", (e) => {
   }
   if (toggle || key) {
     const keyboard = e.detail === 0;
-    if (toggle) change(toggle, !(prefs[toggle] ?? state[toggle]));
+    if (toggle) change(toggle, !(prefs[toggle] ?? state[toggle]), false);
     else change(key, value);
     if (keyboard)
       $(toggle ? `[data-toggle="${toggle}"]` : `[data-key="${key}"][data-value="${value}"]`)?.focus();
     return;
   }
   switch (action) {
+    case "win":
+      if (winBusy || !data?.win?.writable) return;
+      winBusy = true;
+      b.disabled = true;
+      send("win:" + data.win.locked);
+      break;
+    case "mic":
+    case "camera":
+    case "fnLock":
+    case "cpuMenu":
+    case "setup":
+      if (quickBusy || data?.[action] == null) return;
+      if (action === "camera" && !data.camera.writable) return;
+      if (action === "fnLock" && !data.fnLock.writable) return;
+      if (action === "cpuMenu" && !data.mux?.writable) return;
+      quickBusy = true;
+      b.disabled = true;
+      send(action + ":" + JSON.stringify(action === "camera" ? [data.camera.token,data.camera.enabled] :
+        action === "fnLock" ? data.fnLock.locked : data[action]));
+      break;
+    case "touchpad":
+      if (padBusy || !data?.pad?.writable) return;
+      padBusy = true;
+      b.disabled = true;
+      send("touchpad:" + JSON.stringify([data.pad.token, data.pad.enabled]));
+      break;
+    case "applyKeyboard":
+      if (page !== "light" || !data?.keyboard?.writable || keyboardBusy || b.disabled) return;
+      keyboardBusy = true;
+      b.disabled = true;
+      send("keyboard:" + data.keyboard.token + keyboardDraft());
+      break;
     case "min":
     case "max":
     case "close":
@@ -815,6 +1049,11 @@ document.addEventListener("click", (e) => {
       notify("copied");
       break;
     case "reset":
+      if (page === "light" && data?.keyboard) {
+        readKeyboard();
+        render();
+        break;
+      }
       state.color = sample.color;
       log(`${t(page)}: ${t("reset")}`, "DEMO");
       render();
@@ -844,6 +1083,10 @@ document.addEventListener("input", (e) => {
     tint();
   } else if (el.type === "range") {
     state[k] = +el.value;
+    if (k === "intensity" && data?.keyboard) {
+      state.keyboard = state.intensity > 0;
+      $('[data-toggle="keyboard"]').setAttribute("aria-checked", state.keyboard);
+    }
     el.style.setProperty("--pct", el.value + "%");
     $("#" + k).textContent = el.value + "%";
     tint();
@@ -866,7 +1109,7 @@ document.addEventListener("change", (e) => {
     send(`brightness:${el.dataset.token}:${el.value}`);
     syncBrightness();
   } else if (el.id === "hue") change("color", state.color, false);
-  else if (el.dataset.key) change(el.dataset.key, el.value, el.tagName === "SELECT");
+  else if (el.dataset.key) change(el.dataset.key, el.value, el.dataset.key === "lang");
 });
 function logPoint(b) {
   log(`${t("curve")} · ${t(channel)} · ${b.getAttribute("aria-label")} → ${b.getAttribute("aria-valuenow")}%`);

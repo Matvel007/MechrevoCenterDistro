@@ -165,13 +165,12 @@ pub(super) fn templates() -> serde_json::Value {
     result
 }
 
-fn store(file: &Path, json: &str) -> Option<()> {
+pub(super) fn store(file: &Path, json: &str) -> Option<()> {
     if json.len() as u64 > LIMIT {
         return None;
     }
     let draft = validate(serde_json::from_str(json).ok()?)?;
     let bytes = serde_json::to_vec(&draft).ok()?;
-    fs::create_dir_all(file.parent()?).ok()?;
     glib::file_set_contents(file, &bytes).ok()?;
     (fs::read(file).ok()? == bytes).then_some(())
 }
@@ -182,11 +181,30 @@ fn callback(web: &glib::WeakRef<WebView>, script: &str) {
     }
 }
 
-pub(super) fn save(web: &glib::WeakRef<WebView>, json: &str) {
+pub(super) fn save(parent: &gtk::ApplicationWindow, web: &glib::WeakRef<WebView>, json: &str) {
+    let dialog = gtk::FileChooserNative::new(
+        Some(super::NAME),
+        Some(parent),
+        gtk::FileChooserAction::Save,
+        None,
+        None,
+    );
+    dialog.set_current_name("mechrevo-curve.json");
+    dialog.set_do_overwrite_confirmation(true);
+    dialog.set_modal(true);
+    let filter = gtk::FileFilter::new();
+    filter.add_pattern("*.json");
+    filter.add_pattern("*.JSON");
+    dialog.add_filter(filter);
     let web = web.clone();
     let json = json.to_owned();
     glib::MainContext::default().spawn_local(async move {
-        let ok = gio::spawn_blocking(move || store(&path(), &json).is_some())
+        if dialog.run_future().await != gtk::ResponseType::Accept {
+            callback(&web, "curveSaved(null)");
+            return;
+        }
+        let file = dialog.filename();
+        let ok = gio::spawn_blocking(move || file.is_some_and(|p| store(&p, &json).is_some()))
             .await
             .unwrap_or(false);
         callback(&web, &format!("curveSaved({ok})"));
@@ -196,10 +214,30 @@ pub(super) fn save(web: &glib::WeakRef<WebView>, json: &str) {
 pub(super) fn apply(web: &glib::WeakRef<WebView>, json: &str) {
     let web = web.clone();
     let json = json.to_owned();
+    let request_id = super::logging::request_id();
+    super::logging::event(
+        "fan_curve_apply_start",
+        serde_json::json!({"request_id": request_id}),
+    );
     glib::MainContext::default().spawn_local(async move {
-        let result = gio::spawn_blocking(move || super::oem::apply_curve(&json))
-            .await
-            .unwrap_or(Err("fanWriteFailed"));
+        let result = match gio::spawn_blocking(move || super::oem::apply_curve(&json)).await {
+            Ok(result) => result,
+            Err(_error) => {
+                super::logging::event(
+                    "fan_curve_apply_error",
+                    serde_json::json!({"request_id": request_id, "kind": "worker_panic"}),
+                );
+                super::logging::event(
+                    "fan_curve_apply_finish",
+                    serde_json::json!({"request_id": request_id, "ok": false, "kind": "worker_panic"}),
+                );
+                Err("fanWriteFailed")
+            }
+        };
+        super::logging::event(
+            "fan_curve_apply_finish",
+            serde_json::json!({"request_id": request_id, "ok": result.is_ok()}),
+        );
         let script = match result {
             Ok(()) => "curveApplied('curveApplied')".to_owned(),
             Err(key) => format!("curveApplied('{key}')"),
@@ -208,12 +246,62 @@ pub(super) fn apply(web: &glib::WeakRef<WebView>, json: &str) {
     });
 }
 
+pub(super) fn boost(web: &glib::WeakRef<WebView>, enabled: bool) {
+    let web = web.clone();
+    let request_id = super::logging::request_id();
+    super::logging::event(
+        "fan_boost_start",
+        serde_json::json!({"request_id": request_id, "enabled": enabled}),
+    );
+    glib::MainContext::default().spawn_local(async move {
+        let ok = match gio::spawn_blocking(move || super::oem::boost(enabled)).await {
+            Ok(ok) => ok,
+            Err(_error) => {
+                super::logging::event(
+                    "fan_boost_error",
+                    serde_json::json!({"request_id": request_id, "kind": "worker_panic"}),
+                );
+                super::logging::event(
+                    "fan_boost_finish",
+                    serde_json::json!({"request_id": request_id, "ok": false, "kind": "worker_panic"}),
+                );
+                false
+            }
+        };
+        super::logging::event(
+            "fan_boost_finish",
+            serde_json::json!({"request_id": request_id, "ok": ok}),
+        );
+        callback(&web, &format!("boostDone({ok})"));
+    });
+}
+
 pub(super) fn restore(web: &glib::WeakRef<WebView>) {
     let web = web.clone();
+    let request_id = super::logging::request_id();
+    super::logging::event(
+        "fan_restore_start",
+        serde_json::json!({"request_id": request_id}),
+    );
     glib::MainContext::default().spawn_local(async move {
-        let result = gio::spawn_blocking(super::oem::restore_fan_auto)
-            .await
-            .unwrap_or(Err("fanRestoreFailed"));
+        let result = match gio::spawn_blocking(super::oem::restore_fan_auto).await {
+            Ok(result) => result,
+            Err(_error) => {
+                super::logging::event(
+                    "fan_restore_error",
+                    serde_json::json!({"request_id": request_id, "kind": "worker_panic"}),
+                );
+                super::logging::event(
+                    "fan_restore_finish",
+                    serde_json::json!({"request_id": request_id, "ok": false, "kind": "worker_panic"}),
+                );
+                Err("fanRestoreFailed")
+            }
+        };
+        super::logging::event(
+            "fan_restore_finish",
+            serde_json::json!({"request_id": request_id, "ok": result.is_ok()}),
+        );
         let script = match result {
             Ok(()) => "curveRestored('fanRestored')".to_owned(),
             Err(key) => format!("curveRestored('{key}')"),

@@ -3,9 +3,13 @@ Version: %{mcd_version}
 Release: 1%{?dist}
 Summary: MECHREVO laptop control center
 License: LicenseRef-Proprietary
+Requires: gtk3
+Requires: webkit2gtk4.1
+Requires: gtk-layer-shell
+Requires: glib2
+Requires: coreutils
 Requires: /usr/bin/pkexec
 Requires: /usr/bin/kscreen-doctor
-Requires: /usr/bin/timeout
 Requires: polkit
 %global debug_package %{nil}
 

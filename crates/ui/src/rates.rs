@@ -35,8 +35,12 @@ fn doctor(arg: &str) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let result = Command::new("timeout")
-        .args(["-k", "1", "3", "kscreen-doctor", arg])
+    let timeout = super::control::find_program("timeout")?;
+    let doctor = super::control::find_program("kscreen-doctor")?;
+    let result = Command::new(timeout)
+        .args(["-k", "1", "3"])
+        .arg(doctor)
+        .arg(arg)
         .output()
         .ok()?;
     result.status.success().then_some(result.stdout)
@@ -48,15 +52,29 @@ impl Screen {
     }
 
     fn parse(config: &Value) -> Option<Self> {
-        let mut enabled = config["outputs"]
+        let enabled: Vec<_> = config["outputs"]
             .as_array()?
             .iter()
-            .filter(|o| o["enabled"] == true);
-        let out = enabled.next()?;
-        if enabled.next().is_some()
-            || out["connected"] != true
-            || out["followPreferredMode"] == true
-        {
+            .filter(|o| o["enabled"] == true)
+            .collect();
+        // KScreen::Output::Panel (kscreen/output.h). Never guess from output
+        // order or change a mirrored display group as if it were independent.
+        let out = if let [single] = enabled.as_slice() {
+            *single
+        } else {
+            if enabled.iter().any(|o| {
+                o["replicationSource"] != 0 || !o["clones"].as_array().is_some_and(Vec::is_empty)
+            }) {
+                return None;
+            }
+            let mut panels = enabled.iter().filter(|o| o["type"] == 7);
+            let panel = *panels.next()?;
+            if panels.next().is_some() {
+                return None;
+            }
+            panel
+        };
+        if out["connected"] != true || out["followPreferredMode"] == true {
             return None;
         }
         let name = out["name"].as_str()?;
@@ -119,7 +137,7 @@ impl Screen {
 fn snapshot() -> Value {
     Screen::read().map_or(Value::Null, |s| {
         json!({
-            "token":s.token(), "active":s.active, "modes":s.modes
+            "token":s.token(), "active":s.active, "modes":s.modes, "name":s.name
         })
     })
 }
@@ -289,6 +307,22 @@ mod tests {
             .requested(&format!("{token}:4"))
             .is_none());
         config["outputs"].as_array_mut().unwrap().push(output);
+        assert!(Screen::parse(&config).is_none());
+    }
+
+    #[test]
+    fn extended_desktop_selects_only_an_independent_panel() {
+        let mut config = json!({"outputs":[
+            {"id":5,"enabled":true,"type":6,"clones":[],"replicationSource":0},
+            {"id":9,"enabled":true,"connected":true,"name":"panel-3","type":7,
+             "clones":[],"replicationSource":0,"currentModeId":"2","modes":[
+             {"id":"2","size":{"width":1280,"height":720},"refreshRate":60}]}
+        ]});
+        assert_eq!(Screen::parse(&config).unwrap().output, 9);
+        config["outputs"][0]["replicationSource"] = json!(9);
+        assert!(Screen::parse(&config).is_none());
+        config["outputs"][0]["replicationSource"] = json!(0);
+        config["outputs"][0]["type"] = json!(7);
         assert!(Screen::parse(&config).is_none());
     }
 

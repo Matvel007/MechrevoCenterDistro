@@ -6,6 +6,8 @@ use std::{collections::BTreeMap, path::Path};
 pub struct Fan {
     pub label: String,
     pub rpm: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inou_channel: Option<u32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,6 +138,11 @@ pub fn scan(root: &Path) -> Readings {
             fans.push(Fan {
                 label: format!("{chip} · {label}"),
                 rpm: fan_rpm(&dir, &key),
+                inou_channel: if chip == "mechrevo_inou" {
+                    key.strip_prefix("fan").and_then(|id| id.parse().ok())
+                } else {
+                    None
+                },
             });
         }
     }
@@ -146,6 +153,7 @@ pub fn scan(root: &Path) -> Readings {
             fans.push(Fan {
                 label: format!("ACPI · {}", name(&dir)),
                 rpm: number(path).filter(|&v| v < u32::MAX as u64),
+                inou_channel: None,
             });
         }
     }

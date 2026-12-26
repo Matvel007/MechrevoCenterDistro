@@ -104,10 +104,37 @@ impl<'a> Controller<'a> {
     }
 
     pub fn read(&self) -> io::Result<&'static str> {
-        Self::decode_mode(
-            self.byte(self.layout.offset)
-                .ok_or_else(|| io::Error::other("mode unavailable"))?,
-        )
+        let mut byte = self
+            .byte(self.layout.offset)
+            .ok_or_else(|| io::Error::other("mode unavailable"))?;
+        if byte & 0x40 != 0 && self.boost() == Some(true) {
+            byte &= !0x40;
+        }
+        Self::decode_mode(byte)
+    }
+
+    // INOU 0x751 bit 6 is independent of TBME/UFME. Only use the named
+    // driver interface with a verified layout and both PWM channels.
+    pub fn boost(&self) -> Option<bool> {
+        if !self.layout.fan_versions
+            || self.layout.offset != 0x751
+            || self.layout.writable.is_empty()
+            || !self.fan_writer_available()
+        {
+            return None;
+        }
+        let value = self.byte(0x751)?;
+        Self::decode_mode(value & !0x40).ok()?;
+        let state = fs::read_to_string(device_dir(self.root)?.join("fan_boost")).ok()?;
+        match (state.trim(), value & 0x40) {
+            ("1", 0x40) => Some(true),
+            ("0", 0) => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn full_pwm(&self) -> bool {
+        self.byte(0x75b) == Some(200) && self.byte(0x75c) == Some(200)
     }
 
     fn byte(&self, offset: u64) -> Option<u8> {
@@ -132,6 +159,7 @@ impl<'a> Controller<'a> {
                     return None;
                 }
                 let attr = match offset {
+                    0x727 if self.layout.custom_mode => "custom_byte",
                     0x751 => "mode_byte",
                     0x75b => "pwm1_raw",
                     0x75c => "pwm2_raw",
@@ -226,7 +254,80 @@ impl<'a> Controller<'a> {
         self.root.join("dev/mechrevo-fan")
     }
 
+    fn driver_dir(&self) -> Option<PathBuf> {
+        let dir = device_dir(self.root)?;
+        if dir.join("driver").canonicalize().ok()?
+            != self.root.join("sys/bus/platform/drivers/mechrevo-inou")
+        {
+            return None;
+        }
+        Some(dir)
+    }
+
+    pub fn key_lock(&self, function: bool, before: Option<&str>) -> Option<String> {
+        let dir = self.driver_dir()?;
+        if function {
+            let bytes = fs::read(
+                self.root
+                    .join(mechrevo_linux::mux::VARIABLE.trim_start_matches('/')),
+            )
+            .ok()?;
+            if bytes.len() != 184
+                || bytes[..4] != [7, 0, 0, 0]
+                || bytes[4 + 67] != 24
+                || bytes[4 + 103] > 1
+                || !self.layout.custom_mode
+                || fs::read_to_string(dir.join("mux_status"))
+                    .ok()?
+                    .split_whitespace()
+                    .nth(1)?
+                    .parse::<u8>()
+                    .ok()?
+                    != bytes[4 + 6]
+            {
+                return None;
+            }
+        }
+        let file = dir.join(if function { "fn_lock" } else { "win_lock" });
+        if let Some(value) = before {
+            if !matches!(value, "0" | "1") {
+                return None;
+            }
+            fs::write(&file, value).ok()?;
+        }
+        let result = fs::read_to_string(file).ok()?;
+        let (locked, writable) = result.trim().split_once(' ')?;
+        if !matches!(locked, "0" | "1") || !matches!(writable, "0" | "1") || before == Some(locked)
+        {
+            return None;
+        }
+        Some(result.trim().into())
+    }
+
+    pub fn keyboard(&self, change: Option<&str>) -> Option<String> {
+        let file = self.driver_dir()?.join("keyboard");
+        if let Some(pair) = change {
+            if pair.len() != 20 || !pair.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            fs::write(&file, pair).ok()?;
+        }
+        let result = fs::read_to_string(file).ok()?;
+        let (token, access) = result.trim().split_once(' ')?;
+        if token.len() != 10
+            || !token.bytes().all(|b| b.is_ascii_hexdigit())
+            || !matches!(access, "0" | "1")
+            || change.is_some_and(|pair| pair[10..] != *token)
+        {
+            return None;
+        }
+        Some(result.trim().to_owned())
+    }
+
     pub fn fan_writer_available(&self) -> bool {
+        if !self.layout.custom_mode {
+            return false;
+        }
         let Some(dir) = device_dir(self.root) else {
             return false;
         };
@@ -261,7 +362,48 @@ impl<'a> Controller<'a> {
             .ok_or_else(|| io::Error::other("unknown mode byte"))
     }
 
+    pub fn custom(&self) -> Option<bool> {
+        if !self.layout.custom_mode || !self.fan_writer_available() {
+            return None;
+        }
+        self.byte(0x727)
+            .filter(|v| *v < 0xfe)
+            .map(|v| v & 0x40 != 0)
+    }
+
+    pub fn mode_keys(&self) -> Option<u32> {
+        if !self.layout.custom_mode || self.layout.writable.len() != MODES.len() {
+            return None;
+        }
+        let wmi = self.root.join("sys/bus/wmi/drivers/mechrevo-mode-key");
+        if !fs::read_dir(wmi)
+            .ok()?
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("ABBC0F72-"))
+        {
+            return None;
+        }
+        fs::read_to_string(device_dir(self.root)?.join("mode_keys"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    fn mode_writer(&self) -> Option<fs::File> {
+        if !self.layout.fan_flags || self.custom().is_none() || self.read().is_err() {
+            return None;
+        }
+        fs::OpenOptions::new()
+            .write(true)
+            .open(device_dir(self.root)?.join("oem_mode"))
+            .ok()
+    }
+
     pub fn choices(&self) -> &[&'static str] {
+        if self.mode_writer().is_some() {
+            return &self.layout.writable;
+        }
         if self.layout.writable.is_empty()
             || self.address().is_err()
             || fs::OpenOptions::new()
@@ -279,6 +421,14 @@ impl<'a> Controller<'a> {
             .iter()
             .find(|(mode, _)| *mode == name && self.layout.writable.contains(mode))
             .ok_or_else(|| io::Error::other("unsupported operation"))?;
+        if let Some(mut writer) = self.mode_writer() {
+            use std::io::Write;
+            writer.write_all(name.as_bytes())?;
+            if self.read()? != name || self.custom() != Some(false) {
+                return Err(io::Error::other("OEM mode not confirmed"));
+            }
+            return Ok(());
+        }
         let address = self.address()?;
         let current = self.read_at(address)?;
         if current == name {
@@ -306,6 +456,7 @@ mod tests {
     fn resource_must_be_named_unique_bounded_and_unclaimed() {
         let id = "INOU0000:42";
         let layout = Layout {
+            custom_mode: false,
             fan_flags: false,
             fan_versions: false,
             gpu_temp: None,
@@ -351,6 +502,7 @@ mod tests {
         let ec = Controller {
             root,
             layout: Layout {
+                custom_mode: true,
                 base: 0x3000,
                 offset: 0x751,
                 pwm: vec![(1, 0x75b), (2, 0x75c)],
@@ -411,6 +563,7 @@ mod tests {
         let mut ec = Controller {
             root,
             layout: Layout {
+                custom_mode: false,
                 fan_flags: false,
                 fan_versions: false,
                 gpu_temp: Some(0x410),

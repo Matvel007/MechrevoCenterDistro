@@ -42,6 +42,54 @@ fn known(mode: &str) -> bool {
     matches!(mode, "power-saver" | "balanced" | "performance")
 }
 
+pub fn key_lock(function: bool) -> Option<serde_json::Value> {
+    let response = request(if function { "FN_LOCK" } else { "WIN_LOCK" }).ok()?;
+    let (state, access) = response.split_once(' ')?;
+    if !matches!(state, "0" | "1") || !matches!(access, "0" | "1") {
+        return None;
+    }
+    Some(serde_json::json!({"locked":state=="1","writable":access=="1"}))
+}
+
+pub fn toggle_win(before: &str) -> Result<(), &'static str> {
+    toggle_lock("WIN_LOCK", before, "winFailed")
+}
+pub fn toggle_fn(before: &str) -> Result<(), &'static str> {
+    toggle_lock("FN_LOCK", before, "fnFailed")
+}
+fn toggle_lock(command: &str, before: &str, failed: &'static str) -> Result<(), &'static str> {
+    let (value, expected) = match before {
+        "true" => ("1", "0 1"),
+        "false" => ("0", "1 1"),
+        _ => return Err(failed),
+    };
+    if request(&format!("{command} {value}")).as_deref() == Ok(expected) {
+        Ok(())
+    } else {
+        Err(failed)
+    }
+}
+
+pub fn keyboard() -> Option<serde_json::Value> {
+    let response = request("KEYBOARD").ok()?;
+    let (token, access) = response.split_once(' ')?;
+    if token.len() != 10 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(serde_json::json!({"token":token,"writable":access=="1"}))
+}
+
+pub fn set_keyboard(pair: &str) -> Result<(), &'static str> {
+    if pair.len() == 20
+        && pair.bytes().all(|b| b.is_ascii_hexdigit())
+        && request(&format!("KEYBOARD {pair}")).ok() == Some(format!("{} 1", &pair[10..]))
+    {
+        Ok(())
+    } else {
+        Err("keyboardFailed")
+    }
+}
+
 pub fn gpu_temperature() -> Option<u8> {
     request("GPU_TEMP")
         .ok()?
@@ -94,10 +142,20 @@ pub fn fan_status() -> Option<String> {
     request("FAN_CAPS").ok()
 }
 
+pub fn boost(enabled: bool) -> bool {
+    let (command, expected) = if enabled {
+        ("FAN_BOOST ON", "on")
+    } else {
+        ("FAN_BOOST OFF", "off")
+    };
+    request(command).as_deref() == Ok(expected)
+}
+
 pub fn apply_curve(json: &str) -> Result<(), &'static str> {
     let reply = request(&format!("FAN_APPLY {json}"))?;
     match reply.as_str() {
         "applied" => Ok(()),
+        "applied-session-only" => Err("curveSessionOnly"),
         "fanWriteUnverified" => Err("fanWriteUnverified"),
         "fanCurveInvalid" => Err("fanCurveInvalid"),
         "fanCurveVersion" => Err("fanCurveVersion"),

@@ -4,6 +4,7 @@
 
 #[derive(Debug, PartialEq)]
 pub struct Layout {
+    pub custom_mode: bool,
     pub base: u64,
     pub offset: u64,
     pub pwm: Vec<(u8, u64)>,
@@ -66,6 +67,7 @@ fn package(mut bytes: &[u8]) -> Option<&[u8]> {
 }
 
 struct ModeFields {
+    custom_mode: bool,
     fan_flags: bool,
     fan_versions: bool,
     offset: u64,
@@ -80,6 +82,7 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
     let mut fans = Vec::new();
     let mut gpu_temp = None;
     let mut seen_gpu = false;
+    let mut custom_mode = false;
     let mut flags_free = true;
     let mut versions_free = true;
     while !fields.is_empty() {
@@ -101,6 +104,7 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
         // Linux uniwill-acpi.c: EC_ADDR_PWM_1/2. Recognize each channel
         // separately by its fan field in the corresponding INOU register map.
         match (name, bit / 8, bit % 8, width) {
+            (b"CUME", 0x727, 6, 1) => custom_mode = true,
             (b"VGAT", offset, alignment, bits) => {
                 gpu_temp = (!seen_gpu && alignment == 0 && bits == 8).then_some(offset);
                 seen_gpu = true;
@@ -136,6 +140,7 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
     });
     let fan_flags = flags_free && size > 0x7c6 && fans == [(1, 0x75b), (2, 0x75c)];
     Some(ModeFields {
+        custom_mode,
         fan_flags,
         fan_versions: fan_flags && versions_free,
         offset: byte,
@@ -233,6 +238,7 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
     let size = integer(&mut region)?;
     let field = package(region.strip_prefix(b"\x5b\x80ECMG\x00ECMAECMS\x5b\x81")?)?;
     let ModeFields {
+        custom_mode,
         fan_flags,
         fan_versions,
         offset,
@@ -248,6 +254,7 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
         vec![]
     };
     Some(Layout {
+        custom_mode,
         fan_flags,
         fan_versions,
         base,

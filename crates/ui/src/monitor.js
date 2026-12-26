@@ -2,6 +2,7 @@
 let data = null;
 let historyPoints = [];
 let expiry;
+let fanBoostState = null;
 const fmt = (v, digits = 1) => v.toLocaleString(prefs.lang, { maximumFractionDigits: digits });
 const percent = (v) => (v == null ? t("none") : `${fmt(v)}%`);
 const temperature = (v) => (v == null ? t("none") : `${fmt(v)} °C`);
@@ -56,10 +57,12 @@ function telemetry() {
   );
 }
 function identity() {
-  const brand = data?.vendor;
-  const model = data?.model;
+  const brand = data?.vendor ?? app.identity?.vendor;
+  const model = data?.model ?? app.identity?.model;
   const title = model || brand || t("none");
-  const parts = [data?.cpu?.replace(/\((R|TM)\)/gi, ""), gpu()?.name.replace(/\s+Corporation\b/i, "")]
+  const cpu = data?.cpu ?? app.identity?.cpu;
+  const cachedGpu = app.identity?.gpus?.find((g) => g?.name)?.name;
+  const parts = [cpu?.replace(/\((R|TM)\)/gi, ""), (gpu()?.name ?? cachedGpu)?.replace(/\s+Corporation\b/i, "")]
     .filter(Boolean)
     .join("　/　");
   const cut = title.indexOf(" ");
@@ -68,39 +71,22 @@ function identity() {
   return `<b>${text(model && brand ? brand : t("laptop"))}</b><h1>${display}</h1><p>${text(parts)}</p>`;
 }
 function details() {
+  const diskText = (data?.disks ?? []).map((disk) =>
+    `${disk.model || disk.name} · ${size(disk.bytes)}`).join(" · ");
   return {
     model: [data?.vendor, data?.model].filter(Boolean).join(" ") || t("none"),
+    serial: data?.serial,
     cpu: data?.cpu,
     threads: data?.threads?.toString(),
     cards: gpus()
       .map((g) => g.name)
       .join(" · "),
     memory: size(data?.total_bytes),
+    disks: diskText || t("none"),
     os: data?.os,
     kernel: data?.kernel,
     bios: data?.bios,
   };
-}
-function metric(k, v, side, ratio) {
-  return panel(
-    t(k) +
-      line(`<strong class="metric">${v}</strong>`, `<span>${side}</span>`) +
-      (ratio == null ? '<div class="bar missing"></div>' : bars(ratio)),
-  );
-}
-function systemMeters() {
-  const used = data?.used_bytes,
-    total = data?.total_bytes;
-  return grid(
-    metric("cpu", percent(data?.cpu_load), temperature(data?.cpu_temp), data?.cpu_load),
-    metric(
-      "gpu",
-      gpu()?.sleeping ? t("sleeping") : percent(gpu()?.load),
-      temperature(gpuTemp()),
-      gpu()?.load,
-    ),
-    metric("memory", size(used), size(total), used != null && total ? (100 * used) / total : null),
-  );
 }
 function hardware() {
   return (
@@ -121,62 +107,35 @@ function hardware() {
       : "")
   );
 }
-function capabilities() {
-  const list = [
-    ["monitor", data?.used_bytes != null || data?.cpu_temp != null],
-    ["fanSensors", data?.fans.some((f) => f.rpm != null)],
-  ].map(([key, yes]) =>
-    row(key, `<span class="${yes ? "accent" : ""}">${t(yes ? "readOnly" : "unknown")}</span>`),
-  );
-  list.push(
-    row("rate", btn("display", hz(), "secondary")),
-    row(
-      "linux",
-      data?.profiles?.length
-        ? btn("mode", t("mode"), "secondary")
-        : t(data?.profile ? "readOnly" : "unknown"),
-    ),
-  );
-  for (const key of ["brightness", "keyboard", "start", "end", "charging", "platform"]) {
-    if (key === "brightness" && data?.panel) {
-      list.push(row(key, btn("display", t("display"), "secondary")));
-      continue;
-    }
-    const features = (data?.features ?? []).filter((f) => f.operation === key);
-    if (!features.length && key === "platform") continue;
-    const title = key === "keyboard" ? "keyboardLight" : key;
-    if (!features.length) list.push(row(title, `<span>${t("unknown")}</span>`));
-    for (const f of features)
-      list.push(
-        line(
-          `<div>${t(title)}<p>${text(f.device)}${f.percent == null ? "" : " · " + percent(f.percent)}</p></div>`,
-          `<span class="${f.access === "readOnly" ? "accent" : ""}">${t(f.access)}</span>`,
-          "row",
-        ),
-      );
-  }
-  return grid(
-    panel(h("caps") + list.slice(0, 4).join("") + btn("report", t("report"), "primary")),
-    panel(h("constraints") + list.slice(4).join("") + `<p>${t("accessInfo")}</p>`),
-  );
-}
 function lightingZones() {
   const zones = data?.lighting ?? [];
-  return h("lightingZones") + (zones.length ? zones.map(z => {
+  const k = data?.keyboard;
+  const ec = k ? line(`<div>${t("keyboard")} · ${t("lightRgb")} · EC<p>${t(k.writable ? "writable" : "readOnly")}</p></div>`,
+    `<strong class="accent">${t(k.token.endsWith("01") ? "spectrum" : "static")} · ${percent(parseInt(k.token.slice(6,8),16)*25)}</strong>`, "row") : "";
+  return h("lightingZones") + ec + (zones.length || k ? zones.map(z => {
     const f = data.features.find(f => f.operation === z.kind && f.device === z.device);
     const level = f?.percent == null ? "" : ` · ${percent(f.percent)}`;
     return line(`<div>${t(z.kind)} · ${t(z.color)}<p>${text(z.device)}</p></div>`,
       `<span>${t(f?.access ?? "unknown")}${level}</span>`, "row");
   }).join("") : `<p>${t(data ? "noLightingZones" : "loading")}</p>`);
 }
+const rpmText = f => f.rpm == null ? t("none") : t("rpm", fmt(f.rpm, 0));
+function fanReading(id, value) {
+  const fan = data?.fans?.find(f => String(f.inou_channel) === id);
+  return fan
+    ? line(t("fanNumber", id), `<strong class="accent">${rpmText(fan)}</strong> · ${percent(value)}`, "tach")
+    : line(t("pwmChannel", id), `<strong class="accent">${percent(value)}</strong>`, "tach");
+}
 function fanRows() {
-  const fans = data?.fans ?? [];
+  const all = data?.fans ?? [];
+  const fans = all.filter(f => !f.inou_channel || data?.pwm?.[f.inou_channel] == null);
+  if (all.length && !fans.length) return "";
   return fans.length
     ? fans
         .map((f) =>
           line(
             `<div class="mini">${app.art.fan}${text(f.label)}</div>`,
-            f.rpm == null ? t("none") : t("rpm", fmt(f.rpm)),
+            rpmText(f),
             "row",
           ),
         )
@@ -192,6 +151,9 @@ function statusName(v) {
 const chargeAccess = (b, op) =>
   data?.features?.find((f) => f.device === b.id && f.operation === op)?.access ?? "unknown";
 const chargeValue = (b, op) => (op === "charging" ? b.charge_mode : b[op]);
+const hasChargeControls = () => batteries().some(b =>
+  ["charging", "start", "end"].some(op => chargeValue(b, op) != null &&
+    ["writable", "authorize"].includes(chargeAccess(b, op))));
 function chargingRows(b, index) {
   const setting = (op) => {
     const value = chargeValue(b, op);
@@ -221,20 +183,26 @@ function chargingRows(b, index) {
   );
 }
 function powerView() {
-  if (batteryTab === "powerFeatures")
-    return panel(
-      h("powerFeatures") +
-        lockedToggle("hibernationUsb") +
-        lockedToggle("acRecover") +
-        lockedToggle("highPerformancePower"),
+  if (batteryTab === "linuxTab") {
+    const choices = data?.profiles ?? [];
+    const picker = id => choices.includes(prefs[id])
+      ? select(id, choices)
+      : select(id, [prefs[id], ...choices], !choices.length) +
+        `<p>${t("profileUnavailable", valueText(id, prefs[id]))}</p>`;
+    return grid(
+      panel(h("linux") + `<div class="profileCards">${profileCards()}</div>`),
+      panel(h("autoProfiles") + row("power", sourceName()) +
+        toggle("autoProfiles", "automationInfo") + picker("acProfile") + picker("batteryProfile") +
+        `<p>${t("manualPriority")}</p>`),
     );
+  }
   const packs = batteries().map((b, index) => {
     const capacity = (v) => (v == null ? t("none") : t(b.unit, fmt(v, 2)));
     const level = b.percent == null ? t("none") : `${b.percent}%`;
     return grid(
       panel(
         `<b class="accent">${t("charge")} · ${text(b.id)}</b>` +
-          line(`<strong class="charge">${level}</strong>`, `<div class="symbol">${tileIcons[2]}</div>`) +
+          line(`<strong class="charge">${level}</strong>`, `<div class="symbol">${tileIcons.power}</div>`) +
           (b.percent == null ? "" : bars(b.percent)) +
           row("health", statusName(b.status)) +
           row("power", sourceName()) +
@@ -249,7 +217,7 @@ function powerView() {
               row("design", capacity(b.design)) +
               row("voltage", b.volts == null ? t("none") : t("volts", fmt(b.volts, 2))) +
               row("cycles", b.cycles ?? t("none")) +
-              line(btn("mode", t("linux"), "primary"), `<span>${profileName()}</span>`)),
+              line(`<button class="primary" data-tab="battery:linuxTab">${t("linux")}</button>`, `<span>${profileName()}</span>`)),
       ),
     );
   });
@@ -258,7 +226,7 @@ function powerView() {
     panel(
       `<p>${t(data ? "noBattery" : "loading")}</p>` +
         row("power", sourceName()) +
-        btn("mode", t("linux"), "primary"),
+        `<button class="primary" data-tab="battery:linuxTab">${t("linux")}</button>`,
     )
   );
 }
@@ -304,18 +272,22 @@ const regions = {
           .filter((f) => f.operation === "brightness")
           .map((f) => line(text(f.device), percent(f.percent), "row"))
           .join(""),
-  profileCards: () => profileCards(),
   identity,
   telemetry,
   hardware,
-  capabilities,
-  systemMeters,
   powerView,
   loadView,
   cpuView,
   gpuView,
   fanRows,
   lightingZones,
+  fanBoost: () => {
+    const reported = data?.fanStatus?.match(/\bboost=(on|off)\b/)?.[1];
+    if (reported) fanBoostState = reported;
+    const state = reported ?? fanBoostState;
+    if (!fanWriteEnabled() || !state) return lockedToggle("boost", "boostUnavailable");
+    return row("boost", `<button role="switch" aria-label="${t("boost")}" aria-checked="${state === "on"}" data-action="fanBoost"></button>`, "boostInfo");
+  },
   fanControl: () => {
     const controls = data?.fan_controls?.length
       ? data.fan_controls.map(({label,mode}) =>
@@ -324,43 +296,108 @@ const regions = {
     if (!data?.fanStatus) {
       return data?.fan_controls?.length ? controls : `<p>${t("fanControlUnknown")}</p>`;
     }
-    const state = fanCustomActive()
-      ? `<p>${t("fanCustomActive")}</p>${btn("restoreCurve", t("restoreFactory"), "secondary")}`
-      : `<p>${t("fanAutoActive")}</p>${fanWriteEnabled() ? "" : `<p>${t("fanWriteUnverified")}</p>`}`;
+    const active = data.fanStatus.includes("boost=on") ? "boostActive" :
+      fanCustomActive() ? "fanCustomActive" : "fanAutoActive";
+    const state = `<p>${t(active)}</p>` + (fanCustomActive()
+      ? btn("restoreCurve", t("restoreFactory"), "secondary")
+      : fanWriteEnabled() ? "" : `<p>${t("fanWriteUnverified")}</p>`);
     return `<p>${t("fanControllerDetected")}</p>${state}${controls}`;
   },
   fanRestore: () =>
     fanCustomActive()
       ? btn("restoreCurve", t("restoreFactory"), "secondary")
       : "",
-  currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
-    line(`<span>${t("pwmChannel", id)}</span>`, `<strong class="accent">${percent(value)}</strong>`)).join(""),
+  currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) => fanReading(id, value)).join(""),
   pwmRows: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
-    line(`<span>${t("pwmChannel", id)} · ${percent(value)}</span>`,
+    line(fanReading(id, value),
       `<div class="spark" style="height:46px">${chart(id, true, "pwm")}</div>`, "row")).join(""),
-  curveMode: () => curveMode(),
   hz,
+  muxControls: () => muxControls(),
+  panelGpu: () => {
+    const active = gpus().filter(g => g.drives_panel);
+    return `<p>${t("panelGpu")} <strong class="accent">${active.length === 1 ? text(active[0].name) : t("none")}</strong></p>`;
+  },
   profileName,
+  fnLock: () => data?.fnLock?.writable
+    ? quickToggle("fnLock", "fnKeyLock", data.fnLock.locked, t("fnHint"))
+    : lockedToggle("fnKeyLock", data?.fnLock ? "readOnly" : data && data.fnLock === undefined ? "loading" : "keyPending"),
+  cpuMenu: () => typeof data?.cpuMenu === "boolean" && data.mux?.writable
+    ? quickToggle("cpuMenu", "cpuMenu", data.cpuMenu, t("menuHint"))
+    : lockedToggle("cpuMenu", typeof data?.cpuMenu === "boolean" ? "muxReadOnly" : "biosPending"),
+  win: () => data?.win
+    ? row("winKeyLock", `<button role="switch" aria-label="${t("winKeyLock")}" aria-checked="${data.win.locked}" data-action="win" ${winBusy || !data.win.writable ? "disabled" : ""}></button>`,
+      data.win.writable ? "winHint" : "readOnly")
+    : lockedToggle("winKeyLock", data && data.win === undefined ? "loading" : "winUnavailable"),
+  camera: () => data?.camera?.writable
+    ? quickToggle("camera", "camera", data.camera.enabled, t("cameraSoftware"))
+    : lockedToggle("camera", data?.camera ? "cameraHelper" : data && data.camera === undefined ? "loading" : "cameraPending"),
+  mic: () => data?.mic ? quickToggle("mic", "micMute", data.mic.muted,
+      `${text(data.mic.label)} · ${t("micSoftware")}`) : lockedToggle("micMute", data && data.mic === undefined ? "loading" : "micUnavailable"),
+  setup: () => row("bios", `<b>${text(data?.bios || t("none"))}</b>`) +
+    (typeof data?.setup === "boolean"
+      ? quickToggle("setup", "setupNext", data.setup, t(data.setup ? "setupCancel" : "setupHint"))
+      : lockedToggle("setupNext", data && data.setup === undefined ? "loading" : "setupUnavailable")),
+  pad: () => {
+    const pad = data?.pad;
+    if (!pad) return lockedToggle("lightTouchpad", data && pad === undefined ? "loading" : "padUnavailable");
+    return row("lightTouchpad", `<button role="switch" aria-label="${t("lightTouchpad")}" aria-checked="${pad.enabled}" data-action="touchpad" ${padBusy || !pad.writable ? "disabled" : ""}></button>`,
+      pad.writable ? "padSoftware" : "readOnly");
+  },
   oemCards: () => oemCards(),
 };
 const live = (id, cls = "") => `<div data-live="${id}" class="${cls}">${regions[id]()}</div>`;
-function measure(next) {
+function logPowerSnapshot(resumed) {
+  const keyboard = data.keyboard?.token;
+  const light = keyboard
+    ? `${t(keyboard.endsWith("01") ? "spectrum" : "static")} ${percent(parseInt(keyboard.slice(6, 8), 16) * 25)}`
+    : t("none");
+  log([
+    `${t(resumed ? "resumed" : "power")}: ${sourceName()}`,
+    `${t("cpu")}: ${temperature(data.cpu_temp)}`,
+    `${t("gpu")}: ${temperature(gpuTemp())}`,
+    `${t("fans")}: ${(data.fans ?? []).map(rpmText).join(" / ") || t("none")}`,
+    `${t("keyboard")}: ${light}`,
+    `${t("rate")}: ${hz()}`,
+    `${t("linux")}: ${profileName()}`,
+  ].join(" · "));
+}
+function measure(next, resumed = false) {
   clearTimeout(expiry);
-  if (data?.power.online !== next?.power.online && next)
-    log(t("power") + ": " + (next.power.online == null ? t("none") : t(next.power.online ? "ac" : "dc")));
+  const changed = next?.power.online != null && next.power.online !== lastOnline;
   const previous = gpu()?.id;
-  const previousOnline = data?.power?.online;
+  const keyboardChanged = data?.keyboard?.token !== next?.keyboard?.token ||
+    data?.keyboard?.writable !== next?.keyboard?.writable;
+  const hadChargeControls = hasChargeControls();
   data = next;
+  if (next && pendingPage) {
+    const target = pendingPage;
+    pendingPage = null;
+    page = target;
+    render();
+    main.scrollTop = 0;
+  }
+  if (data && (resumed || changed)) logPowerSnapshot(resumed);
+  if (page === "power" && hadChargeControls !== hasChargeControls()) {
+    if (!hasChargeControls()) $("#chargeDialog")?.close();
+    render();
+  }
+  // A tab change may have arrived while the previous sample was in flight.
+  if (next && !document.hidden && (($('[data-live="mic"]') && next.mic === undefined) ||
+      ($('[data-live="setup"]') && next.setup === undefined))) send("sample");
+  if (keyboardChanged && page === "light") {
+    readKeyboard();
+    render();
+  }
   followCurve();
   if (page === "curve") syncCurve();
-  if (next) automation(next, previousOnline);
+  if (next) automation(next);
   syncBrightness();
   const now = Date.now();
-  if (!data || previous !== gpu()?.id || now - historyPoints.at(-1)?.time > 12000) historyPoints = [];
+  if (resumed || !data || previous !== gpu()?.id || now - historyPoints.at(-1)?.time > 12000) historyPoints = [];
   if (data) {
     historyPoints.push({ time: now, load: [data.cpu_load, gpu()?.load], pwm: data.pwm, mode: data.oemMode, online: data.power.online });
     historyPoints = historyPoints.filter((p) => p.time >= now - 60000);
-    expiry = setTimeout(() => measure(null), Math.max(8000, prefs.interval * 3000));
+    expiry = setTimeout(() => send("sample"), Math.max(8000, prefs.interval * 3000));
   }
   for (const el of document.querySelectorAll("[data-live]")) {
     const content = regions[el.dataset.live]();

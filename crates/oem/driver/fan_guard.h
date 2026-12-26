@@ -12,11 +12,12 @@
  * own lock. It must outlive pending recovery, including after file close.
  */
 enum fan_flag { FAN_ENABLE, FAN_SPLIT };
-enum fan_state { FAN_IDLE, FAN_ACTIVE, FAN_RECOVERING };
+enum fan_state { FAN_IDLE, FAN_ACTIVE, FAN_RECOVERING, FAN_KEYS, FAN_BOOST };
 
 struct fan_ops {
 	int (*read)(void *ctx, enum fan_flag flag);
 	int (*set)(void *ctx, enum fan_flag flag, bool on);
+	int (*release_mode)(void *ctx);
 };
 
 struct fan_guard {
@@ -55,6 +56,12 @@ static int fan_restore_locked(struct fan_guard *g)
 	lockdep_assert_held(&g->lock);
 	if (g->state == FAN_IDLE)
 		return 0;
+	if (g->state == FAN_KEYS || g->state == FAN_BOOST) {
+		ret = g->ops->release_mode(g->ctx);
+		if (ret)
+			goto retry;
+		goto released;
+	}
 	g->state = FAN_RECOVERING;
 	for (flag = FAN_ENABLE; flag <= FAN_SPLIT; flag++) {
 		v = g->ops->read(g->ctx, flag);
@@ -69,8 +76,11 @@ static int fan_restore_locked(struct fan_guard *g)
 		}
 	}
 	ret = fan_check(g, FAN_ENABLE, false);
+	if (!ret && g->ops->release_mode)
+		ret = g->ops->release_mode(g->ctx);
 	if (ret)
 		goto retry;
+released:
 	g->state = FAN_IDLE;
 	cancel_delayed_work(&g->watchdog);
 	module_put(THIS_MODULE);
@@ -87,7 +97,8 @@ static void fan_watchdog(struct work_struct *work)
 
 	mutex_lock(&g->lock);
 	now = jiffies;
-	if (g->state == FAN_ACTIVE && time_before(now, g->deadline))
+	if ((g->state == FAN_ACTIVE || g->state == FAN_KEYS || g->state == FAN_BOOST) &&
+	    time_before(now, g->deadline))
 		mod_delayed_work(system_wq, &g->watchdog, g->deadline - now);
 	else
 		fan_restore_locked(g);

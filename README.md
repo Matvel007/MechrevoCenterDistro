@@ -4,7 +4,7 @@
 
 An independent Rust control center for MECHREVO laptops running Linux.
 
-**In development · First planned release: 0.1.0 b**
+**Release · Version: 1.0.0**
 
 The first public release is planned after monitoring and controls have been verified on supported hardware. Current builds are for development and testing.
 

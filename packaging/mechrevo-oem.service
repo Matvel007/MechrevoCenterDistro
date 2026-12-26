@@ -1,6 +1,7 @@
 [Unit]
 Description=Mechrevo OEM performance mode service
 After=systemd-udev-settle.service
+ConditionPathExists=/sys/module/mechrevo_inou
 
 [Service]
 Type=simple
@@ -8,6 +9,8 @@ ExecStart=/usr/lib/mechrevo/oem
 Group=users
 RuntimeDirectory=mechrevo
 RuntimeDirectoryMode=0755
+StateDirectory=mechrevo
+StateDirectoryMode=0700
 UMask=0077
 Restart=on-failure
 RestartSec=2
