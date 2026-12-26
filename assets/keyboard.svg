@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 465" width="100%" height="100%">
+  <defs>
+
+    <g id="mechrevo-logo-outline">
+      <path d="M 500 118 L 725 248 L 560 344 L 560 398 L 436 470 L 436 530 L 266 628 L 256 622 L 256 259 Z" fill="none" stroke="#000000" stroke-width="55" stroke-linejoin="round" />
+      <path d="M 744 260 L 744 622 L 500 763 L 284 638 L 440 548 L 440 494 L 564 422 L 564 362 L 735 264 Z" fill="none" stroke="#000000" stroke-width="55" stroke-linejoin="round" />
+    </g>
+  </defs>
+
+  <style>
+    .bg { fill: #ffffff; }
+    .frame { fill: none; stroke: #000000; stroke-width: 2; stroke-linejoin: round; }
+    .key { fill: #ffffff; stroke: #000000; stroke-width: 1.5; rx: 5; ry: 5; }
+    .key-small { fill: #ffffff; stroke: #000000; stroke-width: 1.5; rx: 4; ry: 4; }
+    .panel-frame { fill: none; stroke: #000000; stroke-width: 1.5; rx: 4; ry: 4; }
+    .txt { font-family: Arial, Helvetica, sans-serif; font-size: 11px; fill: #000000; text-anchor: middle; dominant-baseline: central; }
+    .txt-sm { font-family: Arial, Helvetica, sans-serif; font-size: 9px; fill: #000000; text-anchor: middle; dominant-baseline: central; }
+    .txt-xs { font-family: Arial, Helvetica, sans-serif; font-size: 8px; fill: #000000; text-anchor: middle; dominant-baseline: central; }
+  </style>
+
+
+  <rect class="bg" width="1120" height="465" />
+
+
+  <g transform="translate(860, 24)">
+    <rect class="panel-frame" x="0" y="0" width="116" height="24" />
+    <line x1="58" y1="0" x2="58" y2="24" stroke="#000000" stroke-width="1.5" />
+
+    <circle cx="29" cy="13" r="5" fill="none" stroke="#000000" stroke-width="1.2" stroke-dasharray="18 14" stroke-dashoffset="-4" />
+    <line x1="29" y1="13" x2="32.5" y2="9.5" stroke="#000000" stroke-width="1.2" stroke-linecap="round" />
+
+    <circle cx="87" cy="12.5" r="4.5" fill="none" stroke="#000000" stroke-width="1.2" stroke-dasharray="22 6" stroke-dashoffset="4" />
+    <line x1="87" y1="6.5" x2="87" y2="11.5" stroke="#000000" stroke-width="1.2" stroke-linecap="round" />
+  </g>
+
+
+  <path class="frame" d="M 23 65 L 1097 65 Q 1105 65 1105 73 L 1105 397 Q 1105 405 1097 405 L 920 405 Q 912 405 912 413 L 912 437 Q 912 445 904 445 L 748 445 Q 740 445 740 437 L 740 413 Q 740 405 732 405 L 23 405 Q 15 405 15 397 L 15 73 Q 15 65 23 65 Z" />
+
+
+  <g transform="translate(25, 78)">
+    <rect class="key-small" x="0" y="0" width="54" height="32" /><text class="txt-sm" x="27" y="16">Esc</text>
+    <rect class="key-small" x="60" y="0" width="54" height="32" /><text class="txt-sm" x="87" y="16">F1</text>
+    <rect class="key-small" x="120" y="0" width="54" height="32" /><text class="txt-sm" x="147" y="16">F2</text>
+    <rect class="key-small" x="180" y="0" width="54" height="32" /><text class="txt-sm" x="207" y="16">F3</text>
+    <rect class="key-small" x="240" y="0" width="54" height="32" /><text class="txt-sm" x="267" y="16">F4</text>
+    <rect class="key-small" x="300" y="0" width="54" height="32" /><text class="txt-sm" x="327" y="16">F5</text>
+    <rect class="key-small" x="360" y="0" width="54" height="32" /><text class="txt-sm" x="387" y="16">F6</text>
+    <rect class="key-small" x="420" y="0" width="54" height="32" /><text class="txt-sm" x="447" y="16">F7</text>
+    <rect class="key-small" x="480" y="0" width="54" height="32" /><text class="txt-sm" x="507" y="16">F8</text>
+    <rect class="key-small" x="540" y="0" width="54" height="32" /><text class="txt-sm" x="567" y="16">F9</text>
+    <rect class="key-small" x="600" y="0" width="54" height="32" /><text class="txt-sm" x="627" y="16">F10</text>
+    <rect class="key-small" x="660" y="0" width="54" height="32" /><text class="txt-sm" x="687" y="16">F11</text>
+    <rect class="key-small" x="720" y="0" width="54" height="32" /><text class="txt-sm" x="747" y="16">F12</text>
+    <rect class="key-small" x="780" y="0" width="44" height="32" /><text class="txt-xs" x="802" y="16">PrtSc</text>
+    <rect class="key-small" x="830" y="0" width="44" height="32" /><text class="txt-xs" x="852" y="16">Del</text>
+
+    <rect class="key-small" x="886" y="0" width="43" height="32" /><text class="txt-xs" x="907.5" y="16">Home</text>
+    <rect class="key-small" x="935" y="0" width="43" height="32" /><text class="txt-xs" x="956.5" y="16">PgUp</text>
+    <rect class="key-small" x="984" y="0" width="43" height="32" /><text class="txt-xs" x="1005.5" y="16">PgDn</text>
+    <rect class="key-small" x="1033" y="0" width="37" height="32" /><text class="txt-xs" x="1051.5" y="16">End</text>
+  </g>
+
+
+  <g transform="translate(25, 118)">
+    <rect class="key" x="0" y="0" width="48" height="48" /><text class="txt" x="24" y="24">` ~ Ё</text>
+    <rect class="key" x="54" y="0" width="52" height="48" /><text class="txt" x="80" y="24">1 !</text>
+    <rect class="key" x="112" y="0" width="52" height="48" /><text class="txt" x="138" y="24">2 @</text>
+    <rect class="key" x="170" y="0" width="52" height="48" /><text class="txt" x="196" y="24">3 #</text>
+    <rect class="key" x="228" y="0" width="52" height="48" /><text class="txt" x="254" y="24">4 $</text>
+    <rect class="key" x="286" y="0" width="52" height="48" /><text class="txt" x="312" y="24">5 %</text>
+    <rect class="key" x="344" y="0" width="52" height="48" /><text class="txt" x="370" y="24">6 ^</text>
+    <rect class="key" x="402" y="0" width="52" height="48" /><text class="txt" x="428" y="24">7 &amp;</text>
+    <rect class="key" x="460" y="0" width="52" height="48" /><text class="txt" x="486" y="24">8 *</text>
+    <rect class="key" x="518" y="0" width="52" height="48" /><text class="txt" x="544" y="24">9 (</text>
+    <rect class="key" x="576" y="0" width="52" height="48" /><text class="txt" x="602" y="24">0 )</text>
+    <rect class="key" x="634" y="0" width="52" height="48" /><text class="txt" x="660" y="24">- _</text>
+    <rect class="key" x="692" y="0" width="52" height="48" /><text class="txt" x="718" y="24">= +</text>
+    <rect class="key" x="750" y="0" width="124" height="48" /><text class="txt-sm" x="812" y="24">Backspace</text>
+
+    <rect class="key" x="886" y="0" width="43" height="48" /><text class="txt-xs" x="907.5" y="24">Num</text>
+    <rect class="key" x="935" y="0" width="43" height="48" /><text class="txt" x="956.5" y="24">/</text>
+    <rect class="key" x="984" y="0" width="43" height="48" /><text class="txt" x="1005.5" y="24">*</text>
+    <rect class="key" x="1033" y="0" width="37" height="48" /><text class="txt" x="1051.5" y="24">-</text>
+  </g>
+
+
+  <g transform="translate(25, 174)">
+    <rect class="key" x="0" y="0" width="76" height="48" /><text class="txt-sm" x="38" y="24">Tab</text>
+    <rect class="key" x="82" y="0" width="52" height="48" /><text class="txt" x="108" y="24">Q Й</text>
+    <rect class="key" x="140" y="0" width="52" height="48" /><text class="txt" x="166" y="24">W Ц</text>
+    <rect class="key" x="198" y="0" width="52" height="48" /><text class="txt" x="224" y="24">E У</text>
+    <rect class="key" x="256" y="0" width="52" height="48" /><text class="txt" x="282" y="24">R К</text>
+    <rect class="key" x="314" y="0" width="52" height="48" /><text class="txt" x="340" y="24">T Е</text>
+    <rect class="key" x="372" y="0" width="52" height="48" /><text class="txt" x="398" y="24">Y Н</text>
+    <rect class="key" x="430" y="0" width="52" height="48" /><text class="txt" x="456" y="24">U Г</text>
+    <rect class="key" x="488" y="0" width="52" height="48" /><text class="txt" x="514" y="24">I Ш</text>
+    <rect class="key" x="546" y="0" width="52" height="48" /><text class="txt" x="572" y="24">O Щ</text>
+    <rect class="key" x="604" y="0" width="52" height="48" /><text class="txt" x="630" y="24">P З</text>
+    <rect class="key" x="662" y="0" width="52" height="48" /><text class="txt" x="688" y="24">[ Х</text>
+    <rect class="key" x="720" y="0" width="52" height="48" /><text class="txt" x="746" y="24">] Ъ</text>
+    <rect class="key" x="778" y="0" width="96" height="48" /><text class="txt" x="826" y="24">\ | /</text>
+
+    <rect class="key" x="886" y="0" width="43" height="48" /><text class="txt" x="907.5" y="24">7</text>
+    <rect class="key" x="935" y="0" width="43" height="48" /><text class="txt" x="956.5" y="24">8</text>
+    <rect class="key" x="984" y="0" width="43" height="48" /><text class="txt" x="1005.5" y="24">9</text>
+    <rect class="key" x="1033" y="0" width="37" height="104" /><text class="txt" x="1051.5" y="52">+</text>
+  </g>
+
+
+  <g transform="translate(25, 230)">
+    <rect class="key" x="0" y="0" width="94" height="48" /><text class="txt-sm" x="47" y="24">Caps</text>
+    <rect class="key" x="100" y="0" width="52" height="48" /><text class="txt" x="126" y="24">A Ф</text>
+    <rect class="key" x="158" y="0" width="52" height="48" /><text class="txt" x="184" y="24">S Ы</text>
+    <rect class="key" x="216" y="0" width="52" height="48" /><text class="txt" x="242" y="24">D В</text>
+    <rect class="key" x="274" y="0" width="52" height="48" /><text class="txt" x="300" y="24">F А</text>
+    <rect class="key" x="332" y="0" width="52" height="48" /><text class="txt" x="358" y="24">G П</text>
+    <rect class="key" x="390" y="0" width="52" height="48" /><text class="txt" x="416" y="24">H Р</text>
+    <rect class="key" x="448" y="0" width="52" height="48" /><text class="txt" x="474" y="24">J О</text>
+    <rect class="key" x="506" y="0" width="52" height="48" /><text class="txt" x="532" y="24">K Л</text>
+    <rect class="key" x="564" y="0" width="52" height="48" /><text class="txt" x="590" y="24">L Д</text>
+    <rect class="key" x="622" y="0" width="52" height="48" /><text class="txt" x="648" y="24">; Ж</text>
+    <rect class="key" x="680" y="0" width="52" height="48" /><text class="txt" x="706" y="24">' Э</text>
+    <rect class="key" x="738" y="0" width="136" height="48" /><text class="txt-sm" x="806" y="24">Enter</text>
+
+    <rect class="key" x="886" y="0" width="43" height="48" /><text class="txt" x="907.5" y="24">4</text>
+    <rect class="key" x="935" y="0" width="43" height="48" /><text class="txt" x="956.5" y="24">5</text>
+    <rect class="key" x="984" y="0" width="43" height="48" /><text class="txt" x="1005.5" y="24">6</text>
+  </g>
+
+
+  <g transform="translate(25, 286)">
+    <rect class="key" x="0" y="0" width="124" height="48" /><text class="txt-sm" x="62" y="24">Shift</text>
+    <rect class="key" x="130" y="0" width="52" height="48" /><text class="txt" x="156" y="24">Z Я</text>
+    <rect class="key" x="188" y="0" width="52" height="48" /><text class="txt" x="214" y="24">X Ч</text>
+    <rect class="key" x="246" y="0" width="52" height="48" /><text class="txt" x="272" y="24">C С</text>
+    <rect class="key" x="304" y="0" width="52" height="48" /><text class="txt" x="330" y="24">V М</text>
+    <rect class="key" x="362" y="0" width="52" height="48" /><text class="txt" x="388" y="24">B И</text>
+    <rect class="key" x="420" y="0" width="52" height="48" /><text class="txt" x="446" y="24">N Т</text>
+    <rect class="key" x="478" y="0" width="52" height="48" /><text class="txt" x="504" y="24">M Ь</text>
+    <rect class="key" x="536" y="0" width="52" height="48" /><text class="txt" x="562" y="24">, Б</text>
+    <rect class="key" x="594" y="0" width="52" height="48" /><text class="txt" x="620" y="24">. Ю</text>
+    <rect class="key" x="652" y="0" width="52" height="48" /><text class="txt" x="678" y="24">/ ?</text>
+    <rect class="key" x="710" y="0" width="164" height="48" /><text class="txt-sm" x="792" y="24">Shift</text>
+
+    <rect class="key" x="886" y="0" width="43" height="48" /><text class="txt" x="907.5" y="24">1</text>
+    <rect class="key" x="935" y="0" width="43" height="48" /><text class="txt" x="956.5" y="24">2</text>
+    <rect class="key" x="984" y="0" width="43" height="48" /><text class="txt" x="1005.5" y="24">3</text>
+    <rect class="key" x="1033" y="0" width="37" height="104" /><text class="txt-xs" x="1051.5" y="52">↵</text>
+  </g>
+
+
+  <g transform="translate(25, 342)">
+    <rect class="key" x="0" y="0" width="66" height="48" /><text class="txt-sm" x="33" y="24">Ctrl</text>
+    <rect class="key" x="72" y="0" width="52" height="48" /><text class="txt-sm" x="98" y="24">Fn</text>
+    <rect class="key" x="130" y="0" width="52" height="48" /><text class="txt-sm" x="156" y="24">Win</text>
+    <rect class="key" x="188" y="0" width="58" height="48" /><text class="txt-sm" x="217" y="24">Alt</text>
+
+    <rect class="key" x="252" y="0" width="262" height="48" />
+    <rect class="key" x="520" y="0" width="58" height="48" /><text class="txt-sm" x="549" y="24">Alt</text>
+
+    <rect class="key" x="584" y="0" width="116" height="48" />
+    <use href="#mechrevo-logo-outline" transform="translate(628.5, 11) scale(0.027)" />
+
+
+    <rect class="key" x="886" y="0" width="92" height="48" /><text class="txt" x="932" y="24">0</text>
+    <rect class="key" x="984" y="0" width="43" height="48" /><text class="txt-xs" x="1005.5" y="24">. Del</text>
+  </g>
+
+
+  <g transform="translate(751, 342)">
+
+    <rect class="key" x="52" y="0" width="48" height="46" /><text class="txt" x="76" y="23">▲</text>
+
+    <rect class="key" x="0" y="51" width="48" height="46" /><text class="txt" x="24" y="74">◄</text>
+    <rect class="key" x="52" y="51" width="48" height="46" /><text class="txt" x="76" y="74">▼</text>
+    <rect class="key" x="104" y="51" width="48" height="46" /><text class="txt" x="128" y="74">►</text>
+  </g>
+</svg>

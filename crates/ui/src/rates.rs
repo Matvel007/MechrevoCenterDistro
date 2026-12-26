@@ -1,0 +1,322 @@
+//! KScreen mode changes are trials. A separate process owns rollback even
+//! when WebKit or the whole GTK process exits before confirmation.
+use gtk::{gio, glib};
+use serde_json::{json, Value};
+use std::{
+    cell::{Cell, RefCell},
+    io::{BufRead, BufReader, Write},
+    process::{ChildStdin, Command, Stdio},
+    rc::Rc,
+    sync::mpsc,
+    time::Duration,
+};
+use webkit2gtk::{WebView, WebViewExt};
+
+const SECONDS: u64 = 15;
+const FAILED: &str = "rateFailed";
+const RESTORED: &str = "rateRestored";
+const KEPT: &str = "rateKept";
+
+#[derive(Debug, PartialEq)]
+struct Screen {
+    name: String,
+    output: u64,
+    width: u64,
+    height: u64,
+    modes: Vec<(u32, f64)>,
+    active: u32,
+}
+
+fn doctor(arg: &str) -> Option<Vec<u8>> {
+    if !std::env::var("XDG_CURRENT_DESKTOP")
+        .ok()?
+        .split(':')
+        .any(|s| s.eq_ignore_ascii_case("KDE"))
+    {
+        return None;
+    }
+    let result = Command::new("timeout")
+        .args(["-k", "1", "3", "kscreen-doctor", arg])
+        .output()
+        .ok()?;
+    result.status.success().then_some(result.stdout)
+}
+
+impl Screen {
+    fn read() -> Option<Self> {
+        Self::parse(&serde_json::from_slice(&doctor("-j")?).ok()?)
+    }
+
+    fn parse(config: &Value) -> Option<Self> {
+        let mut enabled = config["outputs"]
+            .as_array()?
+            .iter()
+            .filter(|o| o["enabled"] == true);
+        let out = enabled.next()?;
+        if enabled.next().is_some()
+            || out["connected"] != true
+            || out["followPreferredMode"] == true
+        {
+            return None;
+        }
+        let name = out["name"].as_str()?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
+            return None;
+        }
+        let active = out["currentModeId"].as_str()?.parse().ok()?;
+        let all = out["modes"].as_array()?;
+        let size = &all.iter().find(|m| m["id"] == out["currentModeId"])?["size"];
+        let (width, height) = (size["width"].as_u64()?, size["height"].as_u64()?);
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let mut modes = Vec::new();
+        for mode in all.iter().filter(|m| m["size"] == *size) {
+            let id = mode["id"].as_str()?.parse::<u32>().ok()?;
+            let hz = mode["refreshRate"].as_f64()?;
+            if hz <= 0. || modes.iter().any(|&(other, _)| other == id) {
+                return None;
+            }
+            modes.push((id, hz));
+        }
+        modes.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        Some(Self {
+            name: name.into(),
+            output: out["id"].as_u64()?,
+            width,
+            height,
+            modes,
+            active,
+        })
+    }
+
+    fn token(&self) -> String {
+        format!(
+            "{}:{}:{}x{}:{}:{:?}",
+            self.name, self.output, self.width, self.height, self.active, self.modes
+        )
+    }
+
+    fn requested(mut self, request: &str) -> Option<Self> {
+        let (token, id) = request.rsplit_once(':')?;
+        let id = id.parse().ok()?;
+        if token != self.token() || id == self.active || !self.modes.iter().any(|m| m.0 == id) {
+            return None;
+        }
+        self.active = id;
+        Some(self)
+    }
+
+    fn set(&self) -> bool {
+        doctor(&format!("output.{}.mode.{}", self.name, self.active)).is_some()
+    }
+}
+
+fn snapshot() -> Value {
+    Screen::read().map_or(Value::Null, |s| {
+        json!({
+            "token":s.token(), "active":s.active, "modes":s.modes
+        })
+    })
+}
+
+fn trial(request: &str) -> &'static str {
+    let Some(mut target) = Screen::read() else {
+        return FAILED;
+    };
+    let old = target.active;
+    let Some(next) = target.requested(request) else {
+        return FAILED;
+    };
+    target = next;
+    let sent = target.set();
+    let mut verified = false;
+    for _ in 0..3 {
+        if Screen::read().as_ref() == Some(&target) {
+            verified = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    if sent && verified {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut answer = String::new();
+            let _ = std::io::stdin().read_line(&mut answer);
+            let _ = tx.send(answer);
+        });
+        // A broken parent pipe must not abort rollback.
+        let _ = writeln!(std::io::stdout(), "ready");
+        if rx.recv_timeout(Duration::from_secs(SECONDS)).as_deref() == Ok("keep\n") {
+            return if Screen::read().as_ref() == Some(&target) {
+                KEPT
+            } else {
+                FAILED
+            };
+        }
+    }
+    // Never override a later desktop change or a replacement output.
+    if Screen::read().as_ref() != Some(&target) {
+        return FAILED;
+    }
+    target.active = old;
+    target.set();
+    if Screen::read().as_ref() == Some(&target) {
+        RESTORED
+    } else {
+        FAILED
+    }
+}
+
+pub fn guard(request: &str) -> glib::ExitCode {
+    let result = trial(request);
+    let _ = writeln!(std::io::stdout(), "{result}");
+    if result == FAILED {
+        glib::ExitCode::FAILURE
+    } else {
+        glib::ExitCode::SUCCESS
+    }
+}
+
+fn js(web: &glib::WeakRef<WebView>, script: &str) {
+    if let Some(view) = web.upgrade() {
+        view.evaluate_javascript(script, None, None, None::<&gio::Cancellable>, |_| {});
+    }
+}
+
+#[derive(Default, Clone)]
+pub struct Rates {
+    reading: Rc<Cell<bool>>,
+    answer: Rc<RefCell<Option<ChildStdin>>>,
+}
+
+impl Rates {
+    pub fn query(&self, web: glib::WeakRef<WebView>) {
+        if self.reading.replace(true) {
+            return;
+        }
+        let reading = self.reading.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let value = gio::spawn_blocking(snapshot).await.unwrap_or_default();
+            reading.set(false);
+            js(&web, &format!("showRates({value})"));
+        });
+    }
+
+    pub fn finish(&self, keep: bool) {
+        if let Some(mut pipe) = self.answer.borrow_mut().take() {
+            if keep {
+                let _ = writeln!(pipe, "keep");
+            }
+        }
+    }
+
+    pub fn start(&self, web: glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, request: String) {
+        if busy.replace(true) {
+            js(&web, "rateDone('controlBusy')");
+            return;
+        }
+        let rates = self.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let launch = gio::spawn_blocking(move || {
+                let mut child = Command::new(std::env::current_exe().ok()?)
+                    .args(["--rate-trial", &request])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .ok()?;
+                let mut lines = BufReader::new(child.stdout.take()?).lines();
+                let first = lines.next().and_then(Result::ok);
+                Some((child, lines, first))
+            })
+            .await;
+            let mut result = FAILED;
+            if let Ok(Some((mut child, mut lines, first))) = launch {
+                let ready = first.as_deref() == Some("ready");
+                if ready && web.upgrade().is_some() {
+                    *rates.answer.borrow_mut() = child.stdin.take();
+                    js(&web, &format!("confirmRate({SECONDS})"));
+                } else {
+                    drop(child.stdin.take());
+                }
+                result = gio::spawn_blocking(move || {
+                    let line = if ready {
+                        lines.next().and_then(Result::ok)
+                    } else {
+                        first
+                    };
+                    let _ = child.wait();
+                    match line.as_deref() {
+                        Some(KEPT) => KEPT,
+                        Some(RESTORED) => RESTORED,
+                        _ => FAILED,
+                    }
+                })
+                .await
+                .unwrap_or(FAILED);
+            }
+            rates.finish(false);
+            busy.set(false);
+            js(&web, &format!("rateDone('{result}')"));
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_other_resolutions_and_stale_topology() {
+        let output = json!({"connected":true,"enabled":true,"id":5,"name":"panel-7",
+        "currentModeId":"4","modes":[
+            {"id":"3","size":{"width":1280,"height":720},"refreshRate":75},
+            {"id":"4","size":{"width":1920,"height":1080},"refreshRate":59.94},
+            {"id":"5","size":{"width":1920,"height":1080},"refreshRate":120}
+        ]});
+        let mut config = json!({"outputs":[output]});
+        let panel = Screen::parse(&config).unwrap();
+        let token = panel.token();
+        assert_eq!(panel.modes, [(4, 59.94), (5, 120.)]);
+        assert!(panel.requested(&format!("{token}:3")).is_none());
+        config["outputs"][0]["currentModeId"] = json!("5");
+        assert!(Screen::parse(&config)
+            .unwrap()
+            .requested(&format!("{token}:4"))
+            .is_none());
+        config["outputs"].as_array_mut().unwrap().push(output);
+        assert!(Screen::parse(&config).is_none());
+    }
+
+    #[test]
+    fn laptop_timeout() {
+        let Ok(binary) = std::env::var("MECHREVO_VERIFY_RATE_BINARY") else {
+            return;
+        };
+        let old = Screen::read().unwrap();
+        let alt = old.modes.iter().find(|m| m.0 != old.active).unwrap();
+        let mut child = Command::new(binary)
+            .args(["--rate-trial", &format!("{}:{}", old.token(), alt.0)])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let first = lines.next().unwrap().unwrap();
+        let during = Screen::read();
+        // Keep stdin open so only the watchdog timeout can trigger rollback.
+        let last = lines.next();
+        let status = child.wait().unwrap();
+        let after = Screen::read().unwrap();
+        println!("Before: {old:?}; during: {during:?}; after: {after:?}");
+        assert_eq!(after, old);
+        assert_eq!(first, "ready");
+        assert_eq!(during.unwrap().active, alt.0);
+        assert_eq!(last.unwrap().unwrap(), RESTORED);
+        assert!(status.success());
+    }
+}

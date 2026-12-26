@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>MechrevoCenterDistro</vendor>
+  <action id="io.github.Matvel007.MechrevoCenterDistro.charge">
+    <description>Change one battery charging setting</description>
+    <description xml:lang="ru">Изменить один параметр зарядки аккумулятора</description>
+    <description xml:lang="zh_CN">更改一项电池充电设置</description>
+    <message>Authenticate to change a battery charging setting.</message>
+    <message xml:lang="ru">Подтвердите изменение настройки зарядки аккумулятора.</message>
+    <message xml:lang="zh_CN">请授权更改电池充电设置。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mechrevo/charge</annotate>
+  </action>
+</policyconfig>

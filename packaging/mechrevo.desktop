@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MechrevoCenterDistro
+Comment=MECHREVO Control Center
+Comment[ru]=Центр управления MECHREVO
+Comment[zh_CN]=MECHREVO 控制中心
+Exec=/usr/bin/mechrevo
+Icon=io.github.Matvel007.MechrevoCenterDistro
+StartupWMClass=io.github.Matvel007.MechrevoCenterDistro
+Terminal=false
+Categories=Settings;HardwareSettings;

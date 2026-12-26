@@ -1,0 +1,353 @@
+use crate::{preferences, ID, NAME};
+use gtk::{gio, glib, prelude::*};
+use serde_json::json;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+use webkit2gtk::{WebView, WebViewExt};
+
+const WATCHER: &str = "org.kde.StatusNotifierWatcher";
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+const ITEM: &str = "/StatusNotifierItem";
+
+fn startup_path() -> PathBuf {
+    let base = if cfg!(test) {
+        std::env::temp_dir().join(format!("{NAME}-autostart-test-{}", std::process::id()))
+    } else {
+        glib::user_config_dir()
+    };
+    base.join("autostart").join(format!("{ID}.desktop"))
+}
+
+fn entry(exe: &Path) -> Option<String> {
+    let path = exe.to_str()?;
+    if !exe.is_absolute() || path.contains(char::is_control) {
+        return None;
+    }
+    let mut quoted = String::new();
+    for c in path.chars() {
+        match c {
+            '%' => quoted.push('%'),
+            '\\' => quoted.push_str(r"\\\"),
+            '"' | '$' | '`' => quoted.push_str(r"\\"),
+            _ => {}
+        }
+        quoted.push(c);
+    }
+    Some(format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{quoted}\"\nIcon={ID}\nTerminal=false\n"))
+}
+
+// Only manage the exact entry we created. Respect edits made in desktop settings.
+fn startup(change: Option<bool>) -> Option<bool> {
+    let path = startup_path();
+    let content = entry(&std::env::current_exe().ok()?)?;
+    let enabled = match fs::symlink_metadata(&path) {
+        Ok(m) if m.is_file() && fs::read_to_string(&path).ok()? == content => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        _ => return None,
+    };
+    match change {
+        Some(true) if !enabled => {
+            use std::io::Write;
+            fs::create_dir_all(path.parent()?).ok()?;
+            fs::File::create_new(&path)
+                .ok()?
+                .write_all(content.as_bytes())
+                .ok()?;
+        }
+        Some(false) if enabled => fs::remove_file(path).ok()?,
+        _ => return Some(enabled),
+    }
+    startup(None)
+}
+
+async fn call(
+    bus: &gio::DBusConnection,
+    name: &str,
+    path: &str,
+    interface: &str,
+    method: &str,
+    args: glib::Variant,
+) -> Option<glib::Variant> {
+    bus.call_future(
+        Some(name),
+        path,
+        interface,
+        method,
+        Some(&args),
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        1500,
+    )
+    .await
+    .ok()
+}
+
+async fn watcher(bus: &gio::DBusConnection) -> Option<HashMap<String, glib::Variant>> {
+    let reply = call(
+        bus,
+        WATCHER,
+        "/StatusNotifierWatcher",
+        "org.freedesktop.DBus.Properties",
+        "GetAll",
+        (WATCHER,).to_variant(),
+    )
+    .await?;
+    let (props,) = reply.get::<(HashMap<String, glib::Variant>,)>()?;
+    props
+        .get("IsStatusNotifierHostRegistered")?
+        .get::<bool>()?
+        .then_some(props)
+}
+
+async fn registered(bus: &gio::DBusConnection) -> bool {
+    let Some(name) = bus.unique_name() else {
+        return false;
+    };
+    watcher(bus)
+        .await
+        .and_then(|p| p.get("RegisteredStatusNotifierItems")?.get::<Vec<String>>())
+        .is_some_and(|items| items.contains(&format!("{name}{ITEM}")))
+}
+
+async fn register(window: glib::WeakRef<gtk::ApplicationWindow>) -> Option<gio::DBusConnection> {
+    // Private connection: closing it removes only this item from the watcher.
+    let address =
+        gio::dbus_address_get_for_bus_sync(gio::BusType::Session, None::<&gio::Cancellable>)
+            .ok()?;
+    let bus = gio::DBusConnection::for_address_future(
+        &address,
+        gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+            | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+        None,
+    )
+    .await
+    .ok()?;
+    let info = gio::DBusNodeInfo::for_xml(r#"<node><interface name="org.kde.StatusNotifierItem">
+      <method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+      <method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+      <property name="Category" type="s" access="read"/>
+      <property name="Id" type="s" access="read"/>
+      <property name="Title" type="s" access="read"/>
+      <property name="Status" type="s" access="read"/>
+      <property name="IconName" type="s" access="read"/>
+      <property name="ItemIsMenu" type="b" access="read"/>
+    </interface></node>"#).ok()?;
+    let weak = glib::SendWeakRef::from(window);
+    bus.register_object(
+        ITEM,
+        &info.lookup_interface("org.kde.StatusNotifierItem")?,
+        move |_, _, _, _, _, _, invocation| {
+            if let Some(window) = weak.upgrade() {
+                window.present();
+            }
+            invocation.return_value(None);
+        },
+        |_, _, _, _, key| match key {
+            "Category" => "Hardware".to_variant(),
+            "Title" => NAME.to_variant(),
+            "Status" => "Active".to_variant(),
+            "ItemIsMenu" => false.to_variant(),
+            _ => ID.to_variant(),
+        },
+        |_, _, _, _, _, _| false,
+    )
+    .ok()?;
+    call(
+        &bus,
+        WATCHER,
+        "/StatusNotifierWatcher",
+        WATCHER,
+        "RegisterStatusNotifierItem",
+        (ITEM,).to_variant(),
+    )
+    .await?;
+    for _ in 0..5 {
+        if registered(&bus).await {
+            return Some(bus);
+        }
+        glib::timeout_future(std::time::Duration::from_millis(100)).await;
+    }
+    let _ = bus.close_future().await;
+    None
+}
+
+async fn alert(message: String) -> bool {
+    let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+        return false;
+    };
+    let hints = HashMap::<String, glib::Variant>::new();
+    let escaped = glib::markup_escape_text(&message);
+    let args = (
+        NAME,
+        0u32,
+        ID,
+        NAME,
+        escaped.as_str(),
+        Vec::<String>::new(),
+        hints,
+        -1i32,
+    );
+    call(
+        &bus,
+        NOTIFICATIONS,
+        "/org/freedesktop/Notifications",
+        NOTIFICATIONS,
+        "Notify",
+        args.to_variant(),
+    )
+    .await
+    .and_then(|v| v.get::<(u32,)>())
+    .is_some_and(|(id,)| id != 0)
+}
+
+#[derive(Default)]
+pub struct Desktop {
+    tray: RefCell<Option<gio::DBusConnection>>,
+    alerts: Cell<bool>,
+    busy: Cell<bool>,
+}
+
+fn script(web: &glib::WeakRef<WebView>, code: &str) {
+    if let Some(view) = web.upgrade() {
+        view.evaluate_javascript(code, None, None, None::<&gio::Cancellable>, |_| {});
+    }
+}
+
+impl Desktop {
+    pub fn attach(window: &gtk::ApplicationWindow, web: glib::WeakRef<WebView>) -> Rc<Self> {
+        let state = Rc::new(Self::default());
+        let close = state.clone();
+        window.connect_delete_event(move |w, _| {
+            if close.tray.borrow().as_ref().is_some_and(|b| !b.is_closed()) {
+                w.hide();
+                glib::Propagation::Stop
+            } else {
+                glib::Propagation::Proceed
+            }
+        });
+        let weak = window.downgrade();
+        let watch = state.clone();
+        glib::MainContext::default().spawn_local(async move {
+            while weak.upgrade().is_some() {
+                glib::timeout_future(std::time::Duration::from_secs(5)).await;
+                let bus = watch.tray.borrow().clone();
+                if let Some(bus) = bus {
+                    if !registered(&bus).await && watch.tray.borrow().as_ref() == Some(&bus) {
+                        watch.tray.take();
+                        let _ = bus.close_future().await;
+                        if let Some(w) = weak.upgrade() {
+                            w.present();
+                        }
+                        script(&web, "trayLost()");
+                    }
+                }
+            }
+        });
+        state
+    }
+
+    pub fn request(
+        self: &Rc<Self>,
+        window: &gtk::ApplicationWindow,
+        web: glib::WeakRef<WebView>,
+        request: &str,
+    ) {
+        if let Some(text) = request.strip_prefix("notify:") {
+            if self.alerts.get() && !cfg!(test) {
+                let text = text.to_owned();
+                glib::MainContext::default().spawn_local(async move {
+                    if !alert(text).await {
+                        script(&web, "notify('noAlerts')");
+                    }
+                });
+            }
+            return;
+        }
+        if self.busy.replace(true) {
+            return;
+        }
+        let state = self.clone();
+        let window = window.downgrade();
+        let request = request.to_owned();
+        glib::MainContext::default().spawn_local(async move {
+            let config=preferences().with_file_name("desktop.json");
+            let stored:serde_json::Value=fs::read(&config).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let mut error="";
+            let bus=gio::bus_get_future(gio::BusType::Session).await.ok();
+            let mut has_tray=false;
+            let mut has_alerts=false;
+            if let Some(bus)=bus {
+                has_tray=watcher(&bus).await.is_some();
+                has_alerts=call(&bus,NOTIFICATIONS,"/org/freedesktop/Notifications",NOTIFICATIONS,"GetCapabilities",().to_variant()).await.is_some();
+            }
+            let startup_change=match request.as_str() {"startup:on"=>Some(true),"startup:off"=>Some(false),_=>None};
+            let started=startup(startup_change);
+            if started.is_none() && startup_change.is_some(){error="startupFailed";}
+            let old_alerts=state.alerts.get();
+            let want_alerts=match request.as_str() {
+                "init"=>stored["alerts"]==true,
+                "alerts:on"=>true,"alerts:off"=>false,_=>old_alerts
+            };
+            let want_tray=match request.as_str() {
+                "init"=>stored["tray"]==true,
+                "tray:on"=>true,"tray:off"=>false,_=>state.tray.borrow().is_some()
+            };
+            let mut pending=None;
+            if want_tray && state.tray.borrow().is_none() {
+                if has_tray {pending=register(window).await;}
+                if pending.is_none(){error="noTray";has_tray=false;}
+            }
+            if want_alerts && !has_alerts && request=="alerts:on" {error="noAlerts";}
+            if error.is_empty() && matches!(request.as_str(),"tray:on"|"tray:off"|"alerts:on"|"alerts:off") {
+                let data=json!({"tray":want_tray,"alerts":want_alerts}).to_string();
+                if fs::create_dir_all(config.parent().unwrap()).is_err() ||
+                    glib::file_set_contents(&config,data.as_bytes()).is_err() ||
+                    fs::read_to_string(&config).ok()!=Some(data) {error="saveError";}
+            }
+            if error.is_empty() || request=="init" {
+                state.alerts.set(want_alerts && has_alerts);
+                if let Some(bus)=pending.take(){state.tray.replace(Some(bus));}
+                if !want_tray {pending=state.tray.take();}
+            }
+            if let Some(bus)=pending {let _=bus.close_future().await;}
+            let status=json!({"startup":started.unwrap_or(false),"tray":state.tray.borrow().is_some(),"alerts":state.alerts.get(),
+                "hasStartup":started.is_some(),"hasTray":has_tray,"hasAlerts":has_alerts});
+            state.busy.set(false);
+            script(&web,&format!("desktopDone({status},'{error}')"));
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_is_atomic_and_only_owns_its_entry() {
+        let path = startup_path();
+        let _ = fs::remove_file(&path);
+        assert_eq!(startup(None), Some(false));
+        assert_eq!(startup(Some(true)), Some(true));
+        assert!(fs::read_to_string(path)
+            .unwrap()
+            .contains("Type=Application"));
+        assert_eq!(startup(Some(false)), Some(false));
+        assert_eq!(startup(None), Some(false));
+        let _ = fs::remove_dir_all(
+            std::env::temp_dir().join(format!("{NAME}-autostart-test-{}", std::process::id())),
+        );
+    }
+
+    #[test]
+    fn startup_rejects_relative_executables() {
+        assert!(entry(Path::new("mechrevo")).is_none());
+        assert!(entry(Path::new("/usr/bin/mechrevo"))
+            .unwrap()
+            .contains("Exec="));
+    }
+}
