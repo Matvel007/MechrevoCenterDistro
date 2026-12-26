@@ -4,7 +4,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 
-#define TABLE_SIZE 0xc0
+#define TABLE_SIZE 0x60
 
 static DEFINE_MUTEX(lock);
 static u8 active[TABLE_SIZE];

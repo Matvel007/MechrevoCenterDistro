@@ -96,10 +96,10 @@ active=$writer/active
 commit=$writer/commit
 fault=$writer/fault
 status=$writer/status
-dd if=/dev/zero of="$staged" bs=192 count=1 2>/dev/null
+dd if=/dev/zero of="$staged" bs=96 count=1 2>/dev/null
 echo 1 >"$commit"
 test "$(cat "$status")" = committed
-test "$(dd if="$active" bs=192 count=1 2>/dev/null | wc -c)" = 192
+test "$(dd if="$active" bs=96 count=1 2>/dev/null | wc -c)" = 96
 echo WRITER-COMMIT-OK
 cp "$active" /writer-before
 printf '\377' | dd of="$staged" bs=1 seek=37 conv=notrunc 2>/dev/null
