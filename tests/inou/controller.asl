@@ -5,6 +5,7 @@ DefinitionBlock ("", "SSDT", 2, "MCD", "FANTEST", 1)
             Name (_HID, "INOU0000")
             Name (CNT0, Zero)
             Name (TBUF, Buffer (0x60) {})
+            Name (CREG, Buffer (0x800) {})
             Name (SPLT, 0x20)
             Name (ENLA, 0x03)
             Method (_STA, 0) { Return (0x0F) }
@@ -31,6 +32,9 @@ DefinitionBlock ("", "SSDT", 2, "MCD", "FANTEST", 1)
                 If (Local0 == 0x78E) { Return (0x40) }
                 If (Local0 == 0x7C5) { Return (SPLT) }
                 If (Local0 == 0x7C6) { Return (ENLA) }
+                If (LLess (Local0, 0x800)) {
+                    Return (DerefOf (Index (CREG, Local0)))
+                }
                 If (LAnd (LGreaterEqual (Local0, 0xF00),
                           LLess (Local0, 0xF60))) {
                     Return (DerefOf (Index (TBUF, Subtract (Local0, 0xF00))))
@@ -52,6 +56,10 @@ DefinitionBlock ("", "SSDT", 2, "MCD", "FANTEST", 1)
                 If (Local0 == 0x7C6)
                 {
                     ENLA = Arg1
+                    Return (Zero)
+                }
+                If (LLess (Local0, 0x800)) {
+                    Store (Arg1, Index (CREG, Local0))
                     Return (Zero)
                 }
                 If (LAnd (LGreaterEqual (Local0, 0xF00),

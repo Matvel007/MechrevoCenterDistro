@@ -22,6 +22,13 @@ enum {
 	SECOND_LO_ALT = 0x46b,
 	SECOND_HI = 0x46c,
 	SECOND_LO = 0x46d,
+	BIOS_CTRL = 0x706,
+	HANDSHAKE_708 = 0x708,
+	HANDSHAKE_709 = 0x709,
+	POWER_726 = 0x726,
+	CUSTOM_727 = 0x727,
+	AP_OEM = 0x741,
+	FEATURE_748 = 0x748,
 	MODE = 0x751,
 	PWM1 = 0x75b,
 	PWM2 = 0x75c,
@@ -29,6 +36,7 @@ enum {
 	FAN_CTRL = 0x78e,
 	SPLIT = 0x7c5,
 	ENABLE = 0x7c6,
+	FAN_CURVE_7C7 = 0x7c7,
 };
 
 #define FAN_TABLE_SIZE 0x60
@@ -43,6 +51,7 @@ struct inou {
 	u8 factory[FAN_TABLE_SIZE];
 	bool staged_valid;
 	bool factory_valid;
+	bool activated;
 };
 
 static struct inou *inou_ec;
@@ -206,12 +215,13 @@ static int fan_table_read_locked(struct device *dev, u8 *table)
 	return 0;
 }
 
-static int fan_table_write_locked(struct device *dev, const u8 *table)
+static int fan_table_write_block(struct device *dev, const u8 *table,
+				 unsigned int first, unsigned int count)
 {
 	unsigned int i;
 	int ret;
 
-	for (i = 0; i < FAN_TABLE_SIZE; i++) {
+	for (i = first; i < first + count; i++) {
 		ret = write_locked(dev, 0x0f00 + i, table[i]);
 		if (ret)
 			return ret;
@@ -220,6 +230,11 @@ static int fan_table_write_locked(struct device *dev, const u8 *table)
 			return ret < 0 ? ret : -EIO;
 	}
 	return 0;
+}
+
+static int fan_table_write_locked(struct device *dev, const u8 *table)
+{
+	return fan_table_write_block(dev, table, 0, FAN_TABLE_SIZE);
 }
 
 static int fan_table_read(struct inou *ec, u8 *table)
@@ -270,6 +285,122 @@ static int fan_restore_auto(struct inou *ec)
 	return fan_restore_table(ec, ec->factory);
 }
 
+/* Default OEM FAN_V3 tables the vendor service writes during its EC
+ * activation handshake (Uniwill Control Utility EcEngine.InitializeEc,
+ * captured from the OEM service). The EC expects this sequence once before
+ * it honours custom tables: without it the table and flag writes read back
+ * fine while the fan control engine keeps its firmware curve.
+ */
+static const u8 oem_default_table[FAN_TABLE_SIZE] = {
+	/* CPU temp end */
+	48, 52, 56, 60, 64, 68, 72, 76, 80, 85, 255, 255, 255, 255, 255, 255,
+	/* CPU temp start */
+	0, 46, 50, 54, 58, 62, 66, 70, 74, 78, 82, 255, 255, 255, 255, 255,
+	/* CPU fan speed */
+	0, 64, 70, 80, 100, 110, 120, 140, 160, 180, 180, 180, 180, 180, 180, 180,
+	/* GPU temp end */
+	46, 50, 54, 58, 62, 66, 70, 74, 78, 81, 255, 255, 255, 255, 255, 255,
+	/* GPU temp start */
+	0, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 255, 255, 255, 255, 255,
+	/* GPU fan speed */
+	0, 60, 70, 80, 102, 110, 120, 140, 160, 180, 180, 180, 180, 180, 180, 180,
+};
+
+static int ec_write_paced(struct inou *ec, u16 offset, u8 value, unsigned int pause_ms)
+{
+	int ret = write_locked(ec->dev, offset, value);
+
+	if (!ret)
+		msleep(pause_ms);
+	return ret;
+}
+
+static int ec_or_paced(struct inou *ec, u16 offset, u8 bits, unsigned int pause_ms)
+{
+	int value = read_locked(ec->dev, offset);
+
+	if (value < 0)
+		return value;
+	if ((value & bits) == bits)
+		return 0;
+	return ec_write_paced(ec, offset, value | bits, pause_ms);
+}
+
+static int ec_and_paced(struct inou *ec, u16 offset, u8 clear, unsigned int pause_ms)
+{
+	int value = read_locked(ec->dev, offset);
+
+	if (value < 0)
+		return value;
+	if (!(value & clear))
+		return 0;
+	return ec_write_paced(ec, offset, value & ~clear, pause_ms);
+}
+
+/* Runs once per module load under ec->lock and leaves ENABLE and SPLIT clear
+ * again, so the guard's idle state stays "controller uses its own curve".
+ */
+static int fan_ec_activate(struct inou *ec)
+{
+	struct device *dev = ec->dev;
+	int value, ret;
+
+	ret = ec_write_paced(ec, HANDSHAKE_709, 0x05, 50);
+	if (ret)
+		return ret;
+	ret = ec_write_paced(ec, HANDSHAKE_708, 0x01, 50);
+	if (ret)
+		return ret;
+	ret = ec_write_paced(ec, FEATURE_748, 0x81, 50);
+	if (ret)
+		return ret;
+	ret = ec_or_paced(ec, POWER_726, 0x80, 50);
+	if (ret)
+		return ret;
+	ret = ec_or_paced(ec, CUSTOM_727, 0x40, 50);
+	if (ret)
+		return ret;
+	/* Per-fan tables on, Whisper Mode off (request bit set, switch clear). */
+	value = read_locked(dev, SPLIT);
+	if (value < 0)
+		return value;
+	ret = ec_write_paced(ec, SPLIT, (value | 0x80) & ~0x20 | 0x40, 50);
+	if (ret)
+		return ret;
+	ret = ec_and_paced(ec, ENABLE, 0x03, 50);
+	if (ret)
+		return ret;
+	ret = fan_table_write_block(dev, oem_default_table, 0, FAN_TABLE_SIZE / 2);
+	if (ret)
+		return ret;
+	msleep(150);
+	ret = fan_table_write_block(dev, oem_default_table, FAN_TABLE_SIZE / 2,
+				    FAN_TABLE_SIZE / 2);
+	if (ret)
+		return ret;
+	ret = ec_write_paced(ec, FAN_CURVE_7C7, 0x0c, 50);
+	if (ret)
+		return ret;
+	ret = ec_write_paced(ec, ENABLE, 0x04, 50);
+	if (ret)
+		return ret;
+	ret = ec_write_paced(ec, BIOS_CTRL, 0x41, 50);
+	if (ret)
+		return ret;
+	/* Custom tables are honoured only while AP_OEM bit0 is set. */
+	ret = ec_or_paced(ec, AP_OEM, 0x01, 50);
+	if (ret)
+		return ret;
+	ret = ec_and_paced(ec, ENABLE, 0x04, 50);
+	if (ret)
+		return ret;
+	ret = ec_and_paced(ec, SPLIT, 0x80, 50);
+	if (ret)
+		return ret;
+	ec->activated = true;
+	return 0;
+}
+
 static int fan_apply_staged(struct inou *ec)
 {
 	u8 previous[FAN_TABLE_SIZE];
@@ -294,6 +425,14 @@ static int fan_apply_staged(struct inou *ec)
 	ret = fan_table_read(ec, previous);
 	if (ret)
 		return ret;
+	if (!READ_ONCE(ec->activated)) {
+		mutex_lock(&ec->lock);
+		if (!ec->activated)
+			ret = fan_ec_activate(ec);
+		mutex_unlock(&ec->lock);
+		if (ret)
+			return ret;
+	}
 	ret = fan_table_write(ec, table);
 	if (ret)
 		goto rollback;

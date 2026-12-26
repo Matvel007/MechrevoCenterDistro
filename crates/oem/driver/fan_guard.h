@@ -3,6 +3,7 @@
 #define MCD_FAN_GUARD_H
 
 #include <linux/jiffies.h>
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/workqueue.h>
@@ -125,7 +126,12 @@ static int fan_begin(struct fan_guard *g)
 		goto out;
 	}
 	g->state = FAN_RECOVERING;
-	ret = fan_change(g, FAN_SPLIT, true) ?: fan_change(g, FAN_ENABLE, true);
+	ret = fan_change(g, FAN_SPLIT, true);
+	if (!ret) {
+		/* The EC needs the split established before tables are enabled. */
+		msleep(50);
+		ret = fan_change(g, FAN_ENABLE, true);
+	}
 	if (ret) {
 		fan_restore_locked(g);
 		goto out;
