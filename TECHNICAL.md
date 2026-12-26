@@ -1,4 +1,8 @@
-[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
+<p align="center">
+  <a href="TECHNICAL.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
+  <a href="TECHNICAL.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/README-00796B" alt="README"></a>
+</p>
 
 # Technical guide
 
@@ -36,6 +40,10 @@ On a packaging-enabled checkout, run `sh packaging/build-package.sh` on the targ
 Run the app as a regular user. Supported operations can request authorization through polkit. The INOU driver requires compatible hardware and matching kernel headers for DKMS builds.
 
 KDE Plasma provides brightness through PowerDevil, touchpad controls through KWin and refresh rates through `kscreen-doctor`. Confirm a new refresh rate within 15 seconds or the app will try to restore the previous mode. Graphics routing changes require a reboot.
+
+The OSD runs independently of the main window. It reads the current OEM mode from `mechrevo-oem.service` and shows a pop-up when you switch modes with the chassis button. On Wayland, the compositor must support `zwlr_layer_shell_v1`.
+
+On supported firmware, the advanced BIOS switch only changes the visibility of *CPU Advanced Performance Settings*. Reboot and enter BIOS to check the menu. The switch does not change CPU parameters.
 
 ## Source map
 

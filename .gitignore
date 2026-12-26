@@ -30,6 +30,8 @@ ControlCenterX_*/
 !/README.ru.md
 !/README.zh-CN.md
 !/TECHNICAL.md
+!/TECHNICAL.ru.md
+!/TECHNICAL.zh-CN.md
 
 # Build products, IDEs, system files and temporary exports.
 target/

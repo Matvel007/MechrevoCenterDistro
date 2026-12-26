@@ -1,7 +1,9 @@
-[![English](https://img.shields.io/badge/English-25343D)](README.md)
-[![Русский](https://img.shields.io/badge/Русский-25343D)](README.ru.md)
-[![技术指南](https://img.shields.io/badge/技术指南-00796B)](TECHNICAL.md)
-[![MIT 许可证](https://img.shields.io/badge/许可证-MIT-00796B)](LICENSE)
+<p align="center">
+  <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
+  <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
+  <a href="TECHNICAL.zh-CN.md"><img src="https://img.shields.io/badge/技术指南-00796B" alt="技术指南"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
+</p>
 
 # MechrevoCenterDistro
 
@@ -23,10 +25,12 @@
 - **散热控制** — 分别调整 CPU 和 GPU 风扇曲线，开启全速散热或恢复自动控制。
 - **显示设置** — 调节亮度和刷新率，在混合显卡与独显直连模式之间切换。
 - **键盘设置** — 自定义 RGB 背光颜色、亮度和灯效，切换 Fn 锁和 Win 键锁。
-- **快捷控制** — 开关触控板、麦克风和摄像头。关闭主窗口后，切换性能模式时仍会显示屏幕提示。
+- **快捷控制** — 开关触控板、麦克风和摄像头。
+- **屏幕提示（OSD）** — 按下机身上的专用按键切换厂商预设的性能模式（OEM）时，屏幕会弹出提示，显示当前模式。关闭主窗口后仍可使用。
+- **BIOS 高级设置** — 可显示或隐藏 BIOS 中的 *CPU Advanced Performance Settings*（CPU 高级性能设置）菜单，重启后生效。
 
 按 **Ctrl+K** 搜索设置。可用功能取决于笔记本型号、驱动程序和桌面环境。
 
 ---
 
-本项目在 GPT-Astra 6.3 和 DeepSeek Dlash 4.1 1214 的协助下完成。
+<p align="center">本项目在 GPT-Astra 6.3 和 DeepSeek Dlash 4.1 1214 的协助下完成 ❤️</p>
