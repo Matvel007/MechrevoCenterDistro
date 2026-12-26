@@ -34,11 +34,11 @@
 
 ## 安装
 
-从[发布页面](https://github.com/Matvel007/MechrevoCenterDistro/releases)下载适用于当前系统的软件包，在下载目录中运行对应命令。
+Debian、Ubuntu 和 Fedora 用户请从[发布页面](https://github.com/Matvel007/MechrevoCenterDistro/releases)下载软件包，在下载目录中运行对应命令。
 
 | 系统 | 安装命令 |
 |---|---|
-| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Arch Linux / CachyOS | 发布到 AUR 后可用 · `yay -S mechrevocenterdistro` |
 | Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |

@@ -34,11 +34,11 @@ Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux ·
 
 ## Installation
 
-Download the package for your system from [Releases](https://github.com/Matvel007/MechrevoCenterDistro/releases) and run the matching command in the download folder.
+For Debian, Ubuntu and Fedora, download the package from [Releases](https://github.com/Matvel007/MechrevoCenterDistro/releases) and run the command in the download folder.
 
 | System | Install |
 |---|---|
-| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Arch Linux / CachyOS | AUR (coming soon) · `yay -S mechrevocenterdistro` |
 | Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |

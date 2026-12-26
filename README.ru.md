@@ -34,11 +34,11 @@
 
 ## Установка
 
-Скачайте пакет для своей системы из [релизов](https://github.com/Matvel007/MechrevoCenterDistro/releases) и выполните команду в папке загрузки.
+Для Debian, Ubuntu и Fedora скачайте пакет из [релизов](https://github.com/Matvel007/MechrevoCenterDistro/releases) и выполните команду в папке загрузки.
 
 | Система | Установка |
 |---|---|
-| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Arch Linux / CachyOS | После публикации в AUR · `yay -S mechrevocenterdistro` |
 | Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
