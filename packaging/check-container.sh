@@ -44,7 +44,9 @@ if [ "$ID" = arch ]; then
     if ! dkms status -m mechrevo-inou -k "$kernel" | grep -q ': installed'; then
         dkms install -m mechrevo-inou -v 0.1.0 -k "$kernel"
     fi
-    test "$(modinfo -k "$kernel" -F vermagic mechrevo_inou | cut -d' ' -f1)" = "$kernel"
+    set -- "/usr/lib/modules/$kernel/updates/dkms/mechrevo_inou.ko"*
+    test "$#" -eq 1 && test -f "$1"
+    test "$(modinfo -F vermagic "$1" | cut -d' ' -f1)" = "$kernel"
 fi
 if /usr/lib/mechrevo/oem --prepare-driver; then
     echo "Unexpected INOU activation in a hardware-free container" >&2
