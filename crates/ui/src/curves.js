@@ -170,7 +170,7 @@ function levelEditor() {
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
   const canApply = fanWriteEnabled() && curveReady();
-  const restore = fanCustomActive() ? btn("restoreCurve", t("restoreFactory"), "secondary") : "";
+  const restore = `<span id="curveRestore">${fanCustomActive() ? btn("restoreCurve", t("restoreFactory"), "secondary") : ""}</span>`;
   const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("applyCurve")}</button>`;
   return `<div class="grid editor">${panel(
     line(h("curveTitle"),`<div class="segments">${tabs}</div>${restore}${apply}`) +

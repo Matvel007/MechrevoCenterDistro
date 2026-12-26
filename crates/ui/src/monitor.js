@@ -348,6 +348,12 @@ function measure(next) {
   const previousOnline = data?.power?.online;
   data = next;
   followCurve();
+  if (page === "curve") {
+    const restore = $("#curveRestore");
+    if (restore) restore.innerHTML = fanCustomActive() && data?.fanStatus
+      ? btn("restoreCurve", t("restoreFactory"), "secondary") : "";
+    syncCurve();
+  }
   if (next) automation(next, previousOnline);
   syncBrightness();
   const now = Date.now();

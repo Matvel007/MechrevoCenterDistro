@@ -67,7 +67,18 @@ fn channel(rows: [Level; LEVELS], count: usize) -> Option<Vec<Point>> {
     )
 }
 
-fn validate(d: Draft) -> Option<Draft> {
+fn pad(mut points: Vec<Point>) -> Vec<Point> {
+    while points.len() < LEVELS {
+        points.push(Point {
+            up: None,
+            down: None,
+            duty: 0,
+        });
+    }
+    points
+}
+
+fn validate(mut d: Draft) -> Option<Draft> {
     if d.version != 1
         || d.source.len() > 256
         || d.source.chars().any(char::is_control)
@@ -79,6 +90,10 @@ fn validate(d: Draft) -> Option<Draft> {
     {
         return None;
     }
+    // Older local saves may contain only the active levels. The EC table is
+    // fixed at 16 rows, so pad unused rows instead of blocking Apply forever.
+    d.cpu = pad(d.cpu);
+    d.gpu = pad(d.gpu);
     Some(d)
 }
 
@@ -258,6 +273,19 @@ mod tests {
         assert!(!serde_json::to_string(&draft).unwrap().contains("PL1"));
         input["CPU"][1]["ID"] = 0.into();
         assert!(decode(input.to_string().as_bytes()).is_none());
+    }
+
+    #[test]
+    fn legacy_short_local_curve_is_padded_to_16() {
+        let input = serde_json::json!({"version":1,"source":"old",
+            "cpu":[{"up":0,"down":48,"duty":0},{"up":80,"down":70,"duty":90}],
+            "gpu":[{"up":0,"down":48,"duty":0}]});
+        let draft = decode(input.to_string().as_bytes()).unwrap();
+        assert_eq!(draft.cpu.len(), LEVELS);
+        assert_eq!(draft.gpu.len(), LEVELS);
+        assert_eq!(draft.cpu[1].up, Some(80));
+        assert!(draft.cpu[2].up.is_none());
+        assert!(draft.gpu[1].up.is_none());
     }
 
     #[test]
