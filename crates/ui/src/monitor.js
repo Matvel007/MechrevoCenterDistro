@@ -329,6 +329,10 @@ const regions = {
       : `<p>${t("fanAutoActive")}</p>${fanWriteEnabled() ? "" : `<p>${t("fanWriteUnverified")}</p>`}`;
     return `<p>${t("fanControllerDetected")}</p>${state}${controls}`;
   },
+  fanRestore: () =>
+    fanCustomActive()
+      ? btn("restoreCurve", t("restoreFactory"), "secondary")
+      : "",
   currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
     line(`<span>${t("pwmChannel", id)}</span>`, `<strong class="accent">${percent(value)}</strong>`)).join(""),
   pwmRows: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
@@ -348,12 +352,7 @@ function measure(next) {
   const previousOnline = data?.power?.online;
   data = next;
   followCurve();
-  if (page === "curve") {
-    const restore = $("#curveRestore");
-    if (restore) restore.innerHTML = fanCustomActive() && data?.fanStatus
-      ? btn("restoreCurve", t("restoreFactory"), "secondary") : "";
-    syncCurve();
-  }
+  if (page === "curve") syncCurve();
   if (next) automation(next, previousOnline);
   syncBrightness();
   const now = Date.now();

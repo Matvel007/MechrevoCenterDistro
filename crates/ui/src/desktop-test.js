@@ -104,6 +104,13 @@
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanCustomActive")) || !$('[data-action="restoreCurve"]')) return "custom fan state";
   measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=false enabled=false write=enabled reason=verifiedTransport"});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanAutoActive"))) return "auto fan state";
+  measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=true enabled=true write=enabled reason=verifiedTransport"});
+  go("curve");
+  if (!document.querySelector('[data-live="fanRestore"] [data-action="restoreCurve"]') ||
+      document.querySelector('.editor .line [data-action="restoreCurve"]')) return "curve restore";
+  measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=false enabled=false write=enabled reason=verifiedTransport"});
+  if (document.querySelector('[data-live="fanRestore"] [data-action="restoreCurve"]')) return "stale curve restore";
+  go("auto");
   go("home");
   $('[data-action="cool"]').click();
   if (page !== "auto" || !$(".rotor svg") || !$('nav .active[data-action="auto"]')) return "automatic cooling tab";
