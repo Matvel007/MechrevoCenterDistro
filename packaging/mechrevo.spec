@@ -20,7 +20,6 @@ cp -a %{mcd_image}/etc %{buildroot}/
 %files
 %{_bindir}/mechrevo
 /usr/lib/mechrevo/
-%{_datadir}/mechrevo/
 /usr/lib/systemd/system/mechrevo-oem.service
 /etc/xdg/autostart/mechrevo-oem-osd.desktop
 %{_datadir}/icons/hicolor/scalable/apps/mechrevo-mode-*.svg

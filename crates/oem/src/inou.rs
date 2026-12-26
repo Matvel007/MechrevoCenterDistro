@@ -1,58 +1,16 @@
 //! INOU v1 only. A matching ACPI HID identifies a transport, not its register map.
-use gtk::glib;
+use crate::aml::{self, Layout};
 use std::{fs, io, os::unix::fs::FileExt, path::Path};
 
-// SYSPOWER protocol verified by readback on the firmware revisions in inou-v1.tsv.
-// Never take offsets, physical addresses or raw bytes from socket requests or data files.
-const MODE_OFFSET: u64 = 0x0751;
+// SYSPOWER encoding from INOU readback. The firmware's PMSC method
+// distinguishes TBME/UFME. Unknown encodings must never be overwritten.
 const MODES: [(&str, u8); 3] = [
     ("power-saver", 0xa0),
     ("balanced", 0),
     ("performance", 0x10),
 ];
 
-fn fingerprint(root: &Path) -> Option<String> {
-    let mut bytes = fs::read(root.join("sys/firmware/acpi/tables/DSDT")).ok()?;
-    if !bytes.starts_with(b"DSDT") || bytes.iter().fold(0u8, |a, b| a.wrapping_add(*b)) != 0 {
-        return None;
-    }
-    for field in [
-        "board_vendor",
-        "board_name",
-        "board_version",
-        "bios_version",
-        "ec_firmware_release",
-    ] {
-        let value = fs::read_to_string(root.join("sys/class/dmi/id").join(field)).ok()?;
-        if value.trim().is_empty() || value.lines().count() != 1 || !value.ends_with('\n') {
-            return None;
-        }
-        bytes.extend(value.as_bytes());
-    }
-    glib::compute_checksum_for_data(glib::ChecksumType::Sha256, &bytes).map(|s| s.to_string())
-}
-
-fn permissions(catalog: &str, fingerprint: &str) -> Option<Vec<&'static str>> {
-    let mut entries = catalog
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .filter(|(key, _)| *key == fingerprint);
-    let (_, writes) = entries.next()?;
-    if entries.next().is_some() {
-        return None;
-    }
-    let mut allowed = Vec::new();
-    for mode in writes.split_whitespace() {
-        let &(name, _) = MODES.iter().find(|(name, _)| *name == mode)?;
-        if allowed.contains(&name) {
-            return None;
-        }
-        allowed.push(name);
-    }
-    Some(allowed)
-}
-
-fn resource(map: &str, device: &str) -> Option<u64> {
+fn resource(map: &str, device: &str, layout: &Layout) -> Option<u64> {
     let mut address = None;
     let mut previous_end = 0;
     for line in map.lines() {
@@ -61,8 +19,13 @@ fn resource(map: &str, device: &str) -> Option<u64> {
         let start = u64::from_str_radix(start, 16).ok()?;
         let end = u64::from_str_radix(end, 16).ok()?;
         if owner == device {
-            let byte = start.checked_add(MODE_OFFSET)?;
-            if address.is_some() || start <= previous_end || byte > end || line.starts_with(' ') {
+            let byte = start.checked_add(layout.offset)?;
+            if address.is_some()
+                || start != layout.base
+                || start <= previous_end
+                || byte > end
+                || line.starts_with(' ')
+            {
                 return None;
             }
             address = Some(byte);
@@ -74,7 +37,7 @@ fn resource(map: &str, device: &str) -> Option<u64> {
     address
 }
 
-fn locate(root: &Path) -> Option<u64> {
+fn locate(root: &Path, layout: &Layout) -> Option<u64> {
     let mut device = None;
     for entry in fs::read_dir(root.join("sys/bus/platform/devices")).ok()? {
         let entry = entry.ok()?;
@@ -102,23 +65,30 @@ fn locate(root: &Path) -> Option<u64> {
             return None;
         }
     }
-    resource(&fs::read_to_string(root.join("proc/iomem")).ok()?, &name)
+    resource(
+        &fs::read_to_string(root.join("proc/iomem")).ok()?,
+        &name,
+        layout,
+    )
 }
 
 pub struct Controller<'a> {
     root: &'a Path,
-    writable: Vec<&'static str>,
+    layout: Layout,
 }
 
 impl<'a> Controller<'a> {
     pub fn detect(root: &'a Path) -> Option<Self> {
-        let catalog = fs::read_to_string(root.join("usr/share/mechrevo/inou-v1.tsv")).ok()?;
-        let writable = permissions(&catalog, &fingerprint(root)?)?;
-        Some(Self { root, writable })
+        let table = fs::read(root.join("sys/firmware/acpi/tables/DSDT")).ok()?;
+        Some(Self {
+            root,
+            layout: aml::layout(&table)?,
+        })
     }
 
     fn address(&self) -> io::Result<u64> {
-        locate(self.root).ok_or_else(|| io::Error::other("no exclusive INOU resource"))
+        locate(self.root, &self.layout)
+            .ok_or_else(|| io::Error::other("no exclusive INOU resource"))
     }
 
     pub fn read(&self) -> io::Result<&'static str> {
@@ -138,7 +108,7 @@ impl<'a> Controller<'a> {
     }
 
     pub fn choices(&self) -> &[&'static str] {
-        if self.writable.is_empty()
+        if self.layout.writable.is_empty()
             || fs::OpenOptions::new()
                 .write(true)
                 .open(self.root.join("dev/mem"))
@@ -146,13 +116,13 @@ impl<'a> Controller<'a> {
         {
             return &[];
         }
-        &self.writable
+        &self.layout.writable
     }
 
     pub fn apply(&self, name: &str) -> io::Result<()> {
         let &(_, value) = MODES
             .iter()
-            .find(|(mode, _)| *mode == name && self.writable.contains(mode))
+            .find(|(mode, _)| *mode == name && self.layout.writable.contains(mode))
             .ok_or_else(|| io::Error::other("unsupported operation"))?;
         let address = self.address()?;
         let current = self.read_at(address)?;
@@ -180,48 +150,26 @@ mod tests {
     #[test]
     fn resource_must_be_named_unique_bounded_and_unclaimed() {
         let id = "INOU0000:42";
+        let layout = Layout {
+            base: 0x9000,
+            offset: 0x123,
+            writable: vec![],
+        };
         assert_eq!(
-            resource("9000-9fff : INOU0000:42", id),
-            Some(0x9000 + MODE_OFFSET)
+            resource("9000-9fff : INOU0000:42", id, &layout),
+            Some(0x9123)
         );
         for map in [
             "0000-0000 : INOU0000:42",
             "9000-9001 : INOU0000:42",
             "9000-9fff : INOU0000:01",
+            "a000-afff : INOU0000:42",
             "9000-9fff : INOU0000:42\na000-afff : INOU0000:42",
             "9000-9fff : INOU0000:42\n  9000-9fff : driver",
             "8000-afff : System RAM\n9000-9fff : INOU0000:42",
         ] {
-            assert_eq!(resource(map, id), None);
+            assert_eq!(resource(map, id, &layout), None);
         }
-    }
-
-    #[test]
-    fn unverified_firmware_cannot_authorize_access() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path();
-        let tables = root.join("sys/firmware/acpi/tables");
-        let dmi = root.join("sys/class/dmi/id");
-        let catalog = root.join("usr/share/mechrevo");
-        for dir in [&tables, &dmi, &catalog] {
-            fs::create_dir_all(dir).unwrap();
-        }
-        fs::write(tables.join("DSDT"), b"DSDT\xd1").unwrap();
-        for field in [
-            "board_vendor",
-            "board_name",
-            "board_version",
-            "bios_version",
-            "ec_firmware_release",
-        ] {
-            fs::write(dmi.join(field), "test\n").unwrap();
-        }
-        assert!(Controller::detect(root).is_none());
-        let key = fingerprint(root).unwrap();
-        fs::write(catalog.join("inou-v1.tsv"), format!("{key}\t\n")).unwrap();
-        assert!(Controller::detect(root).unwrap().writable.is_empty());
-        fs::write(dmi.join("bios_version"), "changed\n").unwrap();
-        assert!(Controller::detect(root).is_none());
     }
 
     #[test]
@@ -237,20 +185,27 @@ mod tests {
             fs::create_dir_all(root.join(path)).unwrap();
         }
         fs::write(root.join("proc/iomem"), "3000-3fff : INOU0000:17").unwrap();
-        let ec = Controller {
+        let mut ec = Controller {
             root,
-            writable: vec!["performance"],
+            layout: Layout {
+                base: 0x3000,
+                offset: 0x456,
+                writable: vec!["performance"],
+            },
         };
         let path = root.join("dev/mem");
         fs::write(&path, []).unwrap();
         assert!(ec.apply("performance").is_err());
         assert_eq!(fs::metadata(&path).unwrap().len(), 0);
         let file = fs::File::create(&path).unwrap();
-        let address = 0x3000 + MODE_OFFSET;
+        let address = 0x3456;
         file.write_all_at(&[0x01], address).unwrap();
         assert!(ec.apply("performance").is_err());
         file.write_all_at(&[0], address).unwrap();
+        ec.layout.writable.clear();
+        assert!(ec.choices().is_empty());
         assert!(ec.apply("power-saver").is_err());
+        ec.layout.writable.push("performance");
         fs::create_dir(dir.join("driver")).unwrap();
         assert!(ec.apply("performance").is_err());
         fs::remove_dir(dir.join("driver")).unwrap();

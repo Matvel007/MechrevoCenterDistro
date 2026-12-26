@@ -103,7 +103,7 @@
   <string id="oemMode">OEM Performance Mode</string>
   <string id="oemModeInfo">Laptop firmware mode. Linux power profiles are not changed.</string>
   <string id="oemModeUnavailable">Cannot connect to the OEM mode service.</string>
-  <string id="oemUnverified">OEM modes have not been verified for this board and firmware.</string>
+  <string id="oemUnverified">Could not identify the OEM mode interface in ACPI.</string>
   <string id="oemReadFailed">Cannot verify the controller or read the current mode.</string>
   <string id="oemReadOnly">Read only</string>
   <string id="oemModeFailed">Could not verify the OEM mode. The device was not reported as changed.</string>

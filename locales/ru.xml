@@ -103,7 +103,7 @@
   <string id="oemMode">OEM режим производительности</string>
   <string id="oemModeInfo">Режим прошивки ноутбука. Профили Linux не меняются.</string>
   <string id="oemModeUnavailable">Нет связи со службой OEM-режимов.</string>
-  <string id="oemUnverified">Для этой платы и прошивки поддержка OEM-режимов не подтверждена.</string>
+  <string id="oemUnverified">Не удалось определить интерфейс режимов в ACPI.</string>
   <string id="oemReadFailed">Не удалось проверить контроллер или прочитать текущий режим.</string>
   <string id="oemReadOnly">Доступно только чтение</string>
   <string id="oemModeFailed">Не удалось подтвердить OEM-режим. Устройство не сообщило об изменении.</string>

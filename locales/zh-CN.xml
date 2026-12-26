@@ -103,7 +103,7 @@
   <string id="oemMode">OEM 性能模式</string>
   <string id="oemModeInfo">笔记本固件模式，不会更改 Linux 电源配置。</string>
   <string id="oemModeUnavailable">无法连接到 OEM 模式服务。</string>
-  <string id="oemUnverified">尚未验证此主板和固件是否支持 OEM 模式。</string>
+  <string id="oemUnverified">无法识别 ACPI 中的 OEM 模式接口。</string>
   <string id="oemReadFailed">无法验证控制器或读取当前模式。</string>
   <string id="oemReadOnly">只读</string>
   <string id="oemModeFailed">无法确认 OEM 模式，设备未报告更改。</string>

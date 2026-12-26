@@ -21,7 +21,6 @@ cargo build --locked --release --workspace --bins --target-dir target
 install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
 install -Dm755 target/release/mechrevo-oem "$stage/usr/lib/mechrevo/oem"
-install -Dm644 packaging/inou-v1.tsv "$stage/usr/share/mechrevo/inou-v1.tsv"
 install -Dm755 target/release/mechrevo-oem-osd "$stage/usr/lib/mechrevo/oem-osd"
 install -Dm644 packaging/mechrevo-oem-osd.desktop "$stage/etc/xdg/autostart/mechrevo-oem-osd.desktop"
 install -Dm644 packaging/mechrevo-oem.service "$stage/usr/lib/systemd/system/mechrevo-oem.service"
