@@ -11,10 +11,74 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::Path,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
-fn answer(controller: Option<&Controller>, request: &str) -> String {
+struct FanLease {
+    file: fs::File,
+}
+
+struct FanManager {
+    lease: Mutex<Option<FanLease>>,
+}
+
+impl FanManager {
+    fn new() -> Self {
+        Self {
+            lease: Mutex::new(None),
+        }
+    }
+
+    fn apply(&self, path: &Path, table: &[u8]) -> io::Result<()> {
+        if table.len() != 0x60 {
+            return Err(io::Error::other("invalid fan table size"));
+        }
+        let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mut old) = lease.take() {
+            let _ = old.file.write_all(b"R");
+        }
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        file.write_all(table)?;
+        file.write_all(b"A")?;
+        *lease = Some(FanLease { file });
+        Ok(())
+    }
+
+    fn restore(&self) -> io::Result<()> {
+        let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut session) = lease.take() else {
+            return Ok(());
+        };
+        let result = session.file.write_all(b"R");
+        drop(session);
+        result
+    }
+
+    // Returns false only when an active lease was lost and dropped.
+    fn ping(&self) -> bool {
+        let mut lease = self.lease.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(session) = lease.as_mut() else {
+            return true;
+        };
+        if session.file.write_all(b"P").is_ok() {
+            return true;
+        }
+        *lease = None;
+        false
+    }
+}
+
+fn fan_auto_confirmed(status: &str) -> bool {
+    let field = |name: &str| {
+        status
+            .split_whitespace()
+            .any(|part| part == format!("{name}=false"))
+    };
+    field("split") && field("enabled")
+}
+
+fn answer(controller: Option<&Controller>, fans: &FanManager, request: &str) -> String {
     let Some(ec) = controller else {
         return "ERR unverified".into();
     };
@@ -41,6 +105,15 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
             ),
             None => "ERR unavailable".into(),
         },
+        "FAN_AUTO" => {
+            if fans.restore().is_err() {
+                return "ERR fanRestoreFailed".into();
+            }
+            match ec.fan_status() {
+                Some(status) if fan_auto_confirmed(&status) => "OK auto".into(),
+                _ => "ERR fanRestoreFailed".into(),
+            }
+        }
         "GET" => match ec.read() {
             Ok(mode) => format!("OK {mode}"),
             Err(_) => "ERR unavailable".into(),
@@ -57,7 +130,7 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
                 return "ERR fanWriteUnverified".into();
             }
             match fan::encode(json) {
-                Ok(table) => match ec.apply_fan_table(&table) {
+                Ok(table) => match fans.apply(&ec.fan_device_path(), &table) {
                     Ok(()) => "OK applied".into(),
                     Err(_) => "ERR fanWriteFailed".into(),
                 },
@@ -71,14 +144,18 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
     }
 }
 
-fn serve(mut stream: UnixStream, controller: Option<&Controller>) -> io::Result<()> {
+fn serve(
+    mut stream: UnixStream,
+    controller: Option<&Controller>,
+    fans: &FanManager,
+) -> io::Result<()> {
     let timeout = Some(Duration::from_millis(250));
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
     let mut line = String::new();
     BufReader::new((&stream).take(16 * 1024)).read_line(&mut line)?;
     if let Some(request) = line.strip_suffix('\n') {
-        writeln!(stream, "{}", answer(controller, request))?;
+        writeln!(stream, "{}", answer(controller, fans, request))?;
     }
     Ok(())
 }
@@ -102,9 +179,37 @@ fn main() -> io::Result<()> {
     }
     let listener = UnixListener::bind(socket)?;
     fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
+    let fans = Arc::new(FanManager::new());
+    let heartbeat = Arc::clone(&fans);
+    std::thread::Builder::new()
+        .name("fan-heartbeat".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(1000));
+            if !heartbeat.ping() {
+                eprintln!("fan lease lost: watchdog restored automatic cooling");
+            }
+        })?;
     // One bounded request at a time: GET cannot race an APPLY/readback pair.
     for connection in listener.incoming() {
-        let _ = serve(connection?, controller.as_ref());
+        let _ = serve(connection?, controller.as_ref(), &fans);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fan_auto_confirmed;
+
+    #[test]
+    fn auto_status_requires_both_flags_off() {
+        assert!(fan_auto_confirmed(
+            "mode=balanced universal=true split=false enabled=false"
+        ));
+        assert!(!fan_auto_confirmed(
+            "mode=balanced universal=true split=true enabled=false"
+        ));
+        assert!(!fan_auto_confirmed(
+            "mode=balanced universal=true split=false enabled=true"
+        ));
+    }
 }

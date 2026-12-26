@@ -737,6 +737,10 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { key, value, toggle, action } = b.dataset;
+  if (action === "restoreCurve") {
+    send("restoreCurve");
+    return;
+  }
   if (page === "curve") {
     if (b.dataset.preset && !editingCurve()) {
       curvePreset = b.dataset.preset;

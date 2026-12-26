@@ -54,9 +54,10 @@ fn channel(rows: [Level; LEVELS], count: usize) -> Option<Vec<Point>> {
     if count > LEVELS || rows.iter().enumerate().any(|(i, r)| i != r.id) {
         return None;
     }
+    // Keep all 16 slots (255 = unused): the EC table is always 16 levels and
+    // a draft built from only DefaultMaxLevel rows cannot be written back.
     Some(
         rows.into_iter()
-            .take(count)
             .map(|row| Point {
                 up: (row.up != 255).then_some(row.up),
                 down: (row.down != 255).then_some(row.down),
@@ -192,6 +193,20 @@ pub(super) fn apply(web: &glib::WeakRef<WebView>, json: &str) {
     });
 }
 
+pub(super) fn restore(web: &glib::WeakRef<WebView>) {
+    let web = web.clone();
+    glib::MainContext::default().spawn_local(async move {
+        let result = gio::spawn_blocking(super::oem::restore_fan_auto)
+            .await
+            .unwrap_or(Err("fanRestoreFailed"));
+        let script = match result {
+            Ok(()) => "curveRestored('fanRestored')".to_owned(),
+            Err(key) => format!("curveRestored('{key}')"),
+        };
+        callback(&web, &script);
+    });
+}
+
 pub(super) fn open(parent: &gtk::ApplicationWindow, web: &glib::WeakRef<WebView>) {
     let dialog = gtk::FileChooserNative::new(
         Some(super::NAME),
@@ -228,12 +243,17 @@ mod tests {
         let rows: Vec<_> = (0..LEVELS)
             .map(|i| serde_json::json!({"ID":i,"UpT":40+i,"DownT":255,"Duty":30+i}))
             .collect();
+        let unused: Vec<_> = (0..LEVELS)
+            .map(|i| serde_json::json!({"ID":i,"UpT":255,"DownT":255,"Duty":50}))
+            .collect();
         let mut input = serde_json::json!({"Name":"test","PL1":"50","CpuTemp_DefaultMaxLevel":3,
-            "GpuTemp_DefaultMaxLevel":0,"CPU":rows,"GPU":rows});
+            "GpuTemp_DefaultMaxLevel":0,"CPU":rows,"GPU":unused});
         let draft = decode(input.to_string().as_bytes()).unwrap();
-        assert!(draft.gpu.is_empty());
-        assert_eq!(draft.cpu.len(), 3);
+        assert_eq!(draft.gpu.len(), LEVELS);
+        assert!(draft.gpu.iter().all(|p| p.up.is_none()));
+        assert_eq!(draft.cpu.len(), LEVELS);
         assert_eq!(draft.cpu[2].up, Some(42));
+        assert_eq!(draft.cpu[15].up, Some(55));
         assert_eq!(draft.cpu[0].down, None);
         assert!(!serde_json::to_string(&draft).unwrap().contains("PL1"));
         input["CPU"][1]["ID"] = 0.into();

@@ -2,9 +2,15 @@
 // INOU transport. Read-only by default; guarded FAN_V3 writer is opt-in.
 #include <linux/acpi.h>
 #include <linux/delay.h>
+#include <linux/fs.h>
 #include <linux/ioport.h>
+#include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/suspend.h>
+#include <linux/uaccess.h>
+
+#include "fan_guard.h"
 
 /* INOU offsets and inter-command delay: Linux uniwill-acpi.c.
  * The OEM service checks the AML layout before consuming these bytes.
@@ -25,11 +31,22 @@ enum {
 	ENABLE = 0x7c6,
 };
 
+#define FAN_TABLE_SIZE 0x60
+#define FAN_TIMEOUT_MS 5000
+
 struct inou {
 	struct mutex lock;
 	struct resource *mem;
-	u8 staged[0x60];
+	struct device *dev;
+	struct fan_guard guard;
+	u8 staged[FAN_TABLE_SIZE];
+	u8 factory[FAN_TABLE_SIZE];
+	bool staged_valid;
+	bool factory_valid;
 };
+
+static struct inou *inou_ec;
+static atomic_t lease_opened = ATOMIC_INIT(0);
 
 static bool allow_write;
 module_param(allow_write, bool, 0600);
@@ -133,43 +150,54 @@ static ssize_t tach_sample_show(struct device *dev,
 }
 static DEVICE_ATTR_ADMIN_RO(tach_sample);
 
-static ssize_t fan_staged_read(struct file *file, struct kobject *kobj,
-			       const struct bin_attribute *attr, char *buffer,
-			       loff_t offset, size_t count)
+static int fan_flag_read(void *ctx, enum fan_flag flag)
 {
-	struct device *dev = kobj_to_dev(kobj);
-	struct inou *ec = dev_get_drvdata(dev);
+	struct inou *ec = ctx;
+	u16 offset = flag == FAN_ENABLE ? ENABLE : SPLIT;
+	u8 mask = flag == FAN_ENABLE ? BIT(2) : BIT(7);
+	int value;
 
-	if (offset < 0 || offset >= sizeof(ec->staged))
-		return 0;
-	count = min_t(size_t, count, sizeof(ec->staged) - offset);
 	mutex_lock(&ec->lock);
-	memcpy(buffer, ec->staged + offset, count);
+	value = read_locked(ec->dev, offset);
 	mutex_unlock(&ec->lock);
-	return count;
+	if (value < 0)
+		return value;
+	if (value >= 0xfe)
+		return -EIO;
+	return !!(value & mask);
 }
 
-static ssize_t fan_staged_write(struct file *file, struct kobject *kobj,
-				const struct bin_attribute *attr, char *buffer,
-				loff_t offset, size_t count)
+static int fan_flag_set(void *ctx, enum fan_flag flag, bool on)
 {
-	struct device *dev = kobj_to_dev(kobj);
-	struct inou *ec = dev_get_drvdata(dev);
+	struct inou *ec = ctx;
+	u16 offset = flag == FAN_ENABLE ? ENABLE : SPLIT;
+	u8 mask = flag == FAN_ENABLE ? BIT(2) : BIT(7);
+	int value, ret;
 
-	if (!allow_write || offset < 0 || offset + count > sizeof(ec->staged))
-		return -EPERM;
 	mutex_lock(&ec->lock);
-	memcpy(ec->staged + offset, buffer, count);
+	value = read_locked(ec->dev, offset);
+	if (value < 0)
+		ret = value;
+	else if (value >= 0xfe)
+		ret = -EIO;
+	else
+		ret = write_locked(ec->dev, offset,
+				   on ? value | mask : value & ~mask);
 	mutex_unlock(&ec->lock);
-	return count;
+	return ret;
 }
+
+static const struct fan_ops inou_fan_ops = {
+	.read = fan_flag_read,
+	.set = fan_flag_set,
+};
 
 static int fan_table_read_locked(struct device *dev, u8 *table)
 {
 	unsigned int i;
 	int value;
 
-	for (i = 0; i < 0x60; i++) {
+	for (i = 0; i < FAN_TABLE_SIZE; i++) {
 		value = read_locked(dev, 0x0f00 + i);
 		if (value < 0)
 			return value;
@@ -183,7 +211,7 @@ static int fan_table_write_locked(struct device *dev, const u8 *table)
 	unsigned int i;
 	int ret;
 
-	for (i = 0; i < 0x60; i++) {
+	for (i = 0; i < FAN_TABLE_SIZE; i++) {
 		ret = write_locked(dev, 0x0f00 + i, table[i]);
 		if (ret)
 			return ret;
@@ -194,50 +222,218 @@ static int fan_table_write_locked(struct device *dev, const u8 *table)
 	return 0;
 }
 
-static ssize_t fan_apply_store(struct device *dev, struct device_attribute *attr,
-			       const char *buffer, size_t count)
+static int fan_table_read(struct inou *ec, u8 *table)
 {
-	struct inou *ec = dev_get_drvdata(dev);
-	u8 previous[0x60];
-	int ctrl, split, ret;
+	int ret;
 
-	if (!allow_write || count < 1 || buffer[0] != '1')
-		return -EPERM;
 	mutex_lock(&ec->lock);
-	ret = fan_table_read_locked(dev, previous);
-	if (ret)
-		goto out;
-	ctrl = read_locked(dev, FAN_CTRL);
-	split = read_locked(dev, SPLIT);
-	if (ctrl < 0 || split < 0) {
-		ret = -EIO;
-		goto out;
-	}
-	ret = fan_table_write_locked(dev, ec->staged);
-	if (ret)
-		goto rollback;
-	ret = write_locked(dev, SPLIT, split | BIT(7));
-	if (ret)
-		goto rollback;
-	ret = write_locked(dev, ENABLE, read_locked(dev, ENABLE) | BIT(2));
-	if (ret)
-		goto rollback;
-	goto out;
-rollback:
-	fan_table_write_locked(dev, previous);
-	write_locked(dev, FAN_CTRL, ctrl);
-	write_locked(dev, SPLIT, split);
-out:
+	ret = fan_table_read_locked(ec->dev, table);
 	mutex_unlock(&ec->lock);
-	return ret ? ret : count;
+	return ret;
 }
 
-static DEVICE_ATTR(fan_apply, 0200, NULL, fan_apply_store);
-static struct bin_attribute fan_staged_attr = {
-	.attr = { .name = "fan_staged", .mode = 0600 },
-	.size = 0x60,
-	.read = fan_staged_read,
-	.write = fan_staged_write,
+static int fan_table_write(struct inou *ec, const u8 *table)
+{
+	int ret;
+
+	mutex_lock(&ec->lock);
+	ret = fan_table_write_locked(ec->dev, table);
+	mutex_unlock(&ec->lock);
+	return ret;
+}
+
+static int fan_restore_table(struct inou *ec, const u8 *table)
+{
+	u8 snapshot[FAN_TABLE_SIZE];
+	int ret;
+
+	ret = fan_table_read(ec, snapshot);
+	if (ret)
+		return ret;
+	if (!memcmp(snapshot, table, FAN_TABLE_SIZE))
+		return 0;
+	return fan_table_write(ec, table);
+}
+
+/* Flags first, table second: with ENABLE and SPLIT clear the EC uses its
+ * automatic curve and ignores the user table while it is restored.
+ */
+static int fan_restore_auto(struct inou *ec)
+{
+	int ret;
+
+	ret = fan_stop(&ec->guard, false);
+	if (ret)
+		return ret;
+	if (!ec->factory_valid)
+		return 0;
+	return fan_restore_table(ec, ec->factory);
+}
+
+static int fan_apply_staged(struct inou *ec)
+{
+	u8 previous[FAN_TABLE_SIZE];
+	u8 table[FAN_TABLE_SIZE];
+	int ret;
+
+	// Never edit the live EC table while our custom curve owns the flags.
+	mutex_lock(&ec->guard.lock);
+	if (ec->guard.state != FAN_IDLE || ec->guard.suspended) {
+		mutex_unlock(&ec->guard.lock);
+		return -EBUSY;
+	}
+	mutex_unlock(&ec->guard.lock);
+	mutex_lock(&ec->lock);
+	if (!ec->staged_valid) {
+		mutex_unlock(&ec->lock);
+		return -EINVAL;
+	}
+	memcpy(table, ec->staged, sizeof(table));
+	mutex_unlock(&ec->lock);
+
+	ret = fan_table_read(ec, previous);
+	if (ret)
+		return ret;
+	ret = fan_table_write(ec, table);
+	if (ret)
+		goto rollback;
+	ret = fan_begin(&ec->guard);
+	if (ret)
+		goto rollback;
+
+	mutex_lock(&ec->lock);
+	if (!ec->factory_valid) {
+		memcpy(ec->factory, previous, sizeof(ec->factory));
+		ec->factory_valid = true;
+	}
+	ec->staged_valid = false;
+	mutex_unlock(&ec->lock);
+	return 0;
+
+rollback:
+	fan_restore_table(ec, previous);
+	return ret;
+}
+
+static int fan_open(struct inode *inode, struct file *file)
+{
+	struct inou *ec = READ_ONCE(inou_ec);
+	int ret = 0;
+
+	if (!allow_write)
+		return -EPERM;
+	if (!ec)
+		return -ENODEV;
+	if (atomic_cmpxchg(&lease_opened, 0, 1))
+		return -EBUSY;
+	if (!try_module_get(THIS_MODULE)) {
+		atomic_set(&lease_opened, 0);
+		return -ENODEV;
+	}
+	mutex_lock(&ec->guard.lock);
+	if (ec->guard.state != FAN_IDLE)
+		ret = -EBUSY;
+	mutex_unlock(&ec->guard.lock);
+	if (ret) {
+		module_put(THIS_MODULE);
+		atomic_set(&lease_opened, 0);
+		return ret;
+	}
+	file->private_data = ec;
+	return 0;
+}
+
+static int fan_release(struct inode *inode, struct file *file)
+{
+	struct inou *ec = file->private_data;
+	int ret;
+
+	ret = fan_restore_auto(ec);
+	if (ret)
+		dev_warn(ec->dev, "fan restore on close failed: %d\n", ret);
+	atomic_set(&lease_opened, 0);
+	file->private_data = NULL;
+	module_put(THIS_MODULE);
+	return 0;
+}
+
+static ssize_t fan_write(struct file *file, const char __user *data,
+			 size_t count, loff_t *ppos)
+{
+	struct inou *ec = file->private_data;
+	u8 buffer[FAN_TABLE_SIZE];
+	u8 command;
+	int ret;
+
+	if (count == FAN_TABLE_SIZE) {
+		if (copy_from_user(buffer, data, count))
+			return -EFAULT;
+		mutex_lock(&ec->lock);
+		memcpy(ec->staged, buffer, FAN_TABLE_SIZE);
+		ec->staged_valid = true;
+		mutex_unlock(&ec->lock);
+		return count;
+	}
+	if (count != 1)
+		return -EINVAL;
+	if (copy_from_user(&command, data, 1))
+		return -EFAULT;
+
+	switch (command) {
+	case 'A':
+		ret = fan_apply_staged(ec);
+		return ret ? ret : count;
+	case 'P':
+		ret = fan_heartbeat(&ec->guard);
+		return ret ? ret : count;
+	case 'R':
+		ret = fan_restore_auto(ec);
+		return ret ? ret : count;
+	default:
+		return -EINVAL;
+	}
+}
+
+static const struct file_operations fan_fops = {
+	.owner = THIS_MODULE,
+	.open = fan_open,
+	.release = fan_release,
+	.write = fan_write,
+	.llseek = noop_llseek,
+};
+
+static struct miscdevice fan_misc = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "mechrevo-fan",
+	.fops = &fan_fops,
+	.mode = 0600,
+};
+
+static int inou_sleep_event(struct notifier_block *nb, unsigned long event,
+			    void *data)
+{
+	struct inou *ec = READ_ONCE(inou_ec);
+	int ret;
+
+	if (!ec)
+		return NOTIFY_OK;
+	switch (event) {
+	case PM_SUSPEND_PREPARE:
+	case PM_HIBERNATION_PREPARE:
+		ret = fan_stop(&ec->guard, true);
+		if (ret)
+			return notifier_from_errno(ret);
+		break;
+	case PM_POST_SUSPEND:
+	case PM_POST_HIBERNATION:
+		fan_resume(&ec->guard);
+		break;
+	}
+	return NOTIFY_OK;
+}
+
+static struct notifier_block inou_pm = {
+	.notifier_call = inou_sleep_event,
 };
 
 static struct attribute *inou_attrs[] = {
@@ -249,18 +445,9 @@ static struct attribute *inou_attrs[] = {
 static const struct attribute_group inou_group = {
 	.attrs = inou_attrs,
 };
-static struct attribute *inou_write_attrs[] = {
-	&dev_attr_fan_apply.attr, NULL,
-};
-static const struct bin_attribute *inou_bin_attrs[] = {
-	&fan_staged_attr, NULL,
-};
-static const struct attribute_group inou_write_group = {
-	.attrs = inou_write_attrs,
-	.bin_attrs = inou_bin_attrs,
-};
 static const struct attribute_group *inou_groups[] = {
-	&inou_group, &inou_write_group, NULL,
+	&inou_group,
+	NULL,
 };
 
 static void release_mem(void *data)
@@ -282,6 +469,8 @@ static int inou_probe(struct platform_device *pdev)
 	    resource_size(mem) <= ENABLE ||
 	    platform_get_resource(pdev, IORESOURCE_MEM, 1))
 		return -ENODEV;
+	if (READ_ONCE(inou_ec))
+		return -EBUSY;
 	ec = devm_kzalloc(dev, sizeof(*ec), GFP_KERNEL);
 	if (!ec)
 		return -ENOMEM;
@@ -291,10 +480,33 @@ static int inou_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, release_mem, mem);
 	if (ret)
 		return ret;
+	ret = register_pm_notifier(&inou_pm);
+	if (ret)
+		return ret;
 	ec->mem = mem;
+	ec->dev = dev;
 	mutex_init(&ec->lock);
+	fan_guard_init(&ec->guard, &inou_fan_ops, ec, FAN_TIMEOUT_MS);
 	platform_set_drvdata(pdev, ec);
+	WRITE_ONCE(inou_ec, ec);
 	return 0;
+}
+
+static void inou_remove(struct platform_device *pdev)
+{
+	struct inou *ec = platform_get_drvdata(pdev);
+	int ret;
+
+	if (!ec)
+		return;
+	if (READ_ONCE(inou_ec) == ec) {
+		ret = fan_stop(&ec->guard, false);
+		if (ret)
+			dev_warn(ec->dev, "fan restore on remove failed: %d\n", ret);
+		cancel_delayed_work_sync(&ec->guard.watchdog);
+		unregister_pm_notifier(&inou_pm);
+		WRITE_ONCE(inou_ec, NULL);
+	}
 }
 
 static const struct acpi_device_id inou_ids[] = {
@@ -303,12 +515,35 @@ static const struct acpi_device_id inou_ids[] = {
 
 static struct platform_driver inou_driver = {
 	.probe = inou_probe,
+	.remove = inou_remove,
 	.driver = {
 		.name = "mechrevo-inou",
 		.acpi_match_table = inou_ids,
 		.dev_groups = inou_groups,
+		.suppress_bind_attrs = true,
 	},
 };
-module_platform_driver(inou_driver);
+
+static int __init inou_init(void)
+{
+	int ret;
+
+	ret = misc_register(&fan_misc);
+	if (ret)
+		return ret;
+	ret = platform_driver_register(&inou_driver);
+	if (ret)
+		misc_deregister(&fan_misc);
+	return ret;
+}
+
+static void __exit inou_exit(void)
+{
+	platform_driver_unregister(&inou_driver);
+	misc_deregister(&fan_misc);
+}
+
+module_init(inou_init);
+module_exit(inou_exit);
 MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("Read-only Mechrevo INOU cooling diagnostics");

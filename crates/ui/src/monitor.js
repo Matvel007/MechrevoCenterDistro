@@ -316,13 +316,19 @@ const regions = {
   gpuView,
   fanRows,
   lightingZones,
-  fanControl: () => data?.fan_controls?.length
-    ? (data.fanStatus ? `<p>${t("fanControllerDetected")}</p><p>${t("fanWriteUnverified")}</p>` : "") +
-      data.fan_controls.map(({label,mode}) =>
-        line(text(label), `<strong>${t(mode)}</strong>`, "row")).join("")
-    : data?.fanStatus
-      ? `<p>${t("fanControllerDetected")}</p><p>${t("fanWriteUnverified")}</p>`
-      : `<p>${t("fanControlUnknown")}</p>`,
+  fanControl: () => {
+    const controls = data?.fan_controls?.length
+      ? data.fan_controls.map(({label,mode}) =>
+          line(text(label), `<strong>${t(mode)}</strong>`, "row")).join("")
+      : "";
+    if (!data?.fanStatus) {
+      return data?.fan_controls?.length ? controls : `<p>${t("fanControlUnknown")}</p>`;
+    }
+    const state = fanCustomActive()
+      ? `<p>${t("fanCustomActive")}</p>${btn("restoreCurve", t("restoreFactory"), "secondary")}`
+      : `<p>${t("fanAutoActive")}</p>${fanWriteEnabled() ? "" : `<p>${t("fanWriteUnverified")}</p>`}`;
+    return `<p>${t("fanControllerDetected")}</p>${state}${controls}`;
+  },
   currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
     line(`<span>${t("pwmChannel", id)}</span>`, `<strong class="accent">${percent(value)}</strong>`)).join(""),
   pwmRows: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>

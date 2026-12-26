@@ -7,9 +7,8 @@
 #include <linux/mutex.h>
 #include <linux/workqueue.h>
 
-/* Only the VM fixture implements this interface for now. The transport must
- * own the controller and change only the requested bit under the same lock.
- * The transport must outlive pending recovery, including after file close.
+/* Transport owns the controller and changes only the requested bit under its
+ * own lock. It must outlive pending recovery, including after file close.
  */
 enum fan_flag { FAN_ENABLE, FAN_SPLIT };
 enum fan_state { FAN_IDLE, FAN_ACTIVE, FAN_RECOVERING };
@@ -166,6 +165,11 @@ static int fan_stop(struct fan_guard *g, bool preparing_sleep)
 	if (preparing_sleep && !ret)
 		g->suspended = true;
 	mutex_unlock(&g->lock);
+	/* If a watchdog invocation was already running when we restored,
+	 * wait for it before the caller drops its module/file reference.
+	 */
+	if (!ret)
+		cancel_delayed_work_sync(&g->watchdog);
 	return ret;
 }
 

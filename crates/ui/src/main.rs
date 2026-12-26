@@ -172,6 +172,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
         match message.as_str() {
             "sample" => reader.request(&w, &web),
             "openCurve" => curves::open(&w, &web),
+            "restoreCurve" => curves::restore(&web),
             "rates" => rates.query(web.clone()),
             "rateKeep" => rates.finish(true),
             "rateCancel" => rates.finish(false),

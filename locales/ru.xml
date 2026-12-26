@@ -123,8 +123,13 @@
   <string id="curve">Своя кривая</string>
   <string id="autoTitle">Автоматическое охлаждение</string>
   <string id="fanControlUnknown">Драйвер не сообщает, какой режим управления вентиляторами активен.</string>
-  <string id="fanControllerDetected">Контроллер вентиляторов обнаружен. Сейчас работает штатная автоматика.</string>
+  <string id="fanControllerDetected">Контроллер вентиляторов обнаружен.</string>
+  <string id="fanAutoActive">Сейчас работает штатная автоматика.</string>
   <string id="fanWriteUnverified">Запись кривой отключена: формат таблицы контроллера ещё не подтверждён.</string>
+  <string id="fanCustomActive">Сейчас работает пользовательская кривая вентиляторов.</string>
+  <string id="restoreFactory">Вернуть заводские настройки</string>
+  <string id="fanRestored">Заводские настройки охлаждения восстановлены.</string>
+  <string id="fanRestoreFailed">Не удалось вернуть заводские настройки охлаждения.</string>
   <string id="fanCurveNeeds16Levels">Для проверки контроллера нужны все 16 уровней CPU и GPU.</string>
   <string id="fanCurveRange">Значение кривой выходит за подтверждённый диапазон.</string>
   <string id="fanCurveInvalid">Не удалось прочитать кривую для контроллера.</string>

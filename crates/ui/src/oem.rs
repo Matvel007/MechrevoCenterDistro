@@ -7,7 +7,7 @@ use std::{
 fn request(command: &str) -> Result<String, &'static str> {
     let mut stream =
         UnixStream::connect("/run/mechrevo/oem.sock").map_err(|_| "oemModeUnavailable")?;
-    let timeout = Some(Duration::from_secs(1));
+    let timeout = Some(Duration::from_secs(15));
     stream
         .set_read_timeout(timeout)
         .map_err(|_| "oemModeFailed")?;
@@ -28,6 +28,7 @@ fn request(command: &str) -> Result<String, &'static str> {
         Some("ERR fanCurveNeeds16Levels") => Err("fanCurveNeeds16Levels"),
         Some("ERR fanCurveRange") => Err("fanCurveRange"),
         Some("ERR fanWriteFailed") => Err("fanWriteFailed"),
+        Some("ERR fanRestoreFailed") => Err("fanRestoreFailed"),
         Some(s) if s.starts_with("OK ") => Ok(s[3..].to_owned()),
         _ => Err("oemModeFailed"),
     }
@@ -99,5 +100,14 @@ pub fn apply_curve(json: &str) -> Result<(), &'static str> {
         "fanCurveNeeds16Levels" => Err("fanCurveNeeds16Levels"),
         "fanCurveRange" => Err("fanCurveRange"),
         _ => Err("fanWriteFailed"),
+    }
+}
+
+pub fn restore_fan_auto() -> Result<(), &'static str> {
+    let reply = request("FAN_AUTO")?;
+    if reply == "auto" {
+        Ok(())
+    } else {
+        Err("fanRestoreFailed")
     }
 }

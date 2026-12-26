@@ -4,6 +4,9 @@ DefinitionBlock ("", "SSDT", 2, "MCD", "FANTEST", 1)
         Device (INOU) {
             Name (_HID, "INOU0000")
             Name (CNT0, Zero)
+            Name (TBUF, Buffer (0x60) {})
+            Name (SPLT, 0x20)
+            Name (ENLA, 0x03)
             Method (_STA, 0) { Return (0x0F) }
             Name (_CRS, ResourceTemplate () {
                 Memory32Fixed (ReadWrite, 0xD3100000, 0x1000)
@@ -26,16 +29,37 @@ DefinitionBlock ("", "SSDT", 2, "MCD", "FANTEST", 1)
                 If (Local0 == 0x44F) { Return (0x100) } // invalid byte
                 If (Local0 == 0x782) { Return (0x0C) }
                 If (Local0 == 0x78E) { Return (0x40) }
-                If (Local0 == 0x7C5) { Return (0x20) }
-                If (Local0 == 0x7C6) { Return (0x03) }
-                If (LAnd (LGreaterEqual (Local0, 0xD3100F00),
-                          LLessEqual (Local0, 0xD3100F5F))) { Return (Zero) }
+                If (Local0 == 0x7C5) { Return (SPLT) }
+                If (Local0 == 0x7C6) { Return (ENLA) }
+                If (LAnd (LGreaterEqual (Local0, 0xF00),
+                          LLess (Local0, 0xF60))) {
+                    Return (DerefOf (Index (TBUF, Subtract (Local0, 0xF00))))
+                }
                 Return (Ones)
             }
             Method (ECRR, 1, NotSerialized) {
                 Add (0xD3100000, Arg0, Local0)
                 Store (MMRW (Local0, Zero, Zero, Zero), Local1)
                 Return (Local1)
+            }
+            Method (ECRW, 2, Serialized) {
+                Store (Arg0, Local0)
+                If (Local0 == 0x7C5)
+                {
+                    SPLT = Arg1
+                    Return (Zero)
+                }
+                If (Local0 == 0x7C6)
+                {
+                    ENLA = Arg1
+                    Return (Zero)
+                }
+                If (LAnd (LGreaterEqual (Local0, 0xF00),
+                          LLess (Local0, 0xF60))) {
+                    Store (Arg1, Index (TBUF, Subtract (Local0, 0xF00)))
+                    Return (Zero)
+                }
+                Return (Ones)
             }
             Name (ECMA, 0xD3100000)
             Name (ECMS, 0x1000)

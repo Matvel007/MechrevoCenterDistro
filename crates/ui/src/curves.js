@@ -2,6 +2,11 @@
 // Drafts are separate from device state, including when a factory file is opened.
 const freshCurve = () => ({ version: 1, source: "", cpu: [], gpu: [] });
 const cloneCurve = (value) => JSON.parse(JSON.stringify(value));
+const fanWriteEnabled = () => !!data?.fanStatus?.includes("write=enabled");
+const fanCustomActive = () => {
+  const status = data?.fanStatus || "";
+  return fanWriteEnabled() && /\bsplit=true\b/.test(status) && /\benabled=true\b/.test(status);
+};
 let savedCurve = app.curves || freshCurve();
 let draft = cloneCurve(savedCurve);
 let channel = draft.cpu.length || !draft.gpu.length ? "cpu" : "gpu";
@@ -58,12 +63,23 @@ function curveSaved(ok) {
 function curveApplied(key) {
   log(t(key), key === "curveApplied" ? "INFO" : "ERROR");
   notify(key);
+  send("sample");
+  if (page === "curve") render();
+}
+function curveRestored(key) {
+  log(t(key), key === "fanRestored" ? "INFO" : "ERROR");
+  notify(key);
+  send("sample");
+  render();
+}
+function curveReady() {
+  return draft.cpu.length === 16 && draft.gpu.length === 16;
 }
 function syncCurve() {
   $('[data-live="curveMode"]').innerHTML = curveMode();
   const dirty = dirtyCurve() || !!$(".curveFields.edited");
   const apply = $('[data-action="applyCurve"]');
-  if (apply) apply.disabled = !data?.fanStatus?.includes("write=enabled") || !!pendingCurve;
+  if (apply) apply.disabled = !fanWriteEnabled() || !!pendingCurve || !curveReady();
   for (const action of ["saveCurve", "reset", "openCurve"]) {
     $(`[data-action="${action}"]`).disabled = !!pendingCurve || (action === "openCurve" ? dirty : !dirty);
   }
@@ -89,6 +105,7 @@ function commitLevel() {
 }
 function curveAction(action) {
   switch (action) {
+    case "restoreCurve": send("restoreCurve"); return;
     case "openCurve": send("openCurve"); return;
     case "saveCurve":
       if ($(".curveFields.edited") && !commitLevel()) return;
@@ -152,10 +169,11 @@ function levelEditor() {
 }
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
-  const canApply = data?.fanStatus?.includes("write=enabled");
+  const canApply = fanWriteEnabled() && curveReady();
+  const restore = fanCustomActive() ? btn("restoreCurve", t("restoreFactory"), "secondary") : "";
   const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("applyCurve")}</button>`;
   return `<div class="grid editor">${panel(
-    line(h("curveTitle"),`<div class="segments">${tabs}</div>${apply}`) +
+    line(h("curveTitle"),`<div class="segments">${tabs}</div>${restore}${apply}`) +
     line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
     presetButtons() +
     line(`<strong>↑ ${t("curveAxis")}</strong>`,`<small>${t("drag")}</small>`,"axisTitle") + graph() +

@@ -57,6 +57,63 @@ for pass in 1 2; do
     rmmod holder
     echo "INOU-CYCLE-$pass-OK"
 done
+# Guarded FAN_V3 writer: stage, apply, heartbeat, watchdog, restore.
+insmod /mechrevo_inou.ko allow_write=1
+test "$(cat /sys/module/mechrevo_inou/parameters/allow_write)" = Y
+mkdir -p /dev
+rm -f /dev/mechrevo-fan
+mknod /dev/mechrevo-fan c $(cat /sys/class/misc/mechrevo-fan/dev | tr : ' ')
+exec 3<>/dev/mechrevo-fan
+test -e /dev/zero || mknod /dev/zero c 1 5
+dd if=/dev/zero bs=96 count=1 2>/dev/null >&3
+printf A >&3
+test "$(cat "$d/fan_split")" = 160
+test "$(cat "$d/fan_enable")" = 7
+# No heartbeat: the five-second watchdog must restore automatic flags.
+sleep 6
+test "$(cat "$d/fan_split")" = 32
+test "$(cat "$d/fan_enable")" = 3
+# Apply again; heartbeat keeps it active; R restores factory settings.
+dd if=/dev/zero bs=96 count=1 2>/dev/null >&3
+printf A >&3
+printf P >&3
+sleep 2
+test "$(cat "$d/fan_split")" = 160
+test "$(cat "$d/fan_enable")" = 7
+printf R >&3
+test "$(cat "$d/fan_split")" = 32
+test "$(cat "$d/fan_enable")" = 3
+exec 3>&-
+# End-to-end service test: lease, heartbeat over the five-second timeout, FAN_AUTO.
+mkdir -p /run/mechrevo
+/mechrevo-oem >/dev/console 2>&1 &
+oem_pid=$!
+i=0
+while test ! -S /run/mechrevo/oem.sock && test "$i" -lt 50; do
+    sleep 0.1
+    i=$((i + 1))
+done
+test -S /run/mechrevo/oem.sock
+caps=$(/client caps)
+echo "SERVICE $caps"
+case "$caps" in
+    *write=enabled*) ;;
+    *) exit 1 ;;
+esac
+test "$(/client apply)" = "OK applied"
+test "$(cat "$d/fan_split")" = 160
+test "$(cat "$d/fan_enable")" = 7
+sleep 6
+test "$(cat "$d/fan_split")" = 160
+test "$(cat "$d/fan_enable")" = 7
+test "$(/client auto)" = "OK auto"
+test "$(cat "$d/fan_split")" = 32
+test "$(cat "$d/fan_enable")" = 3
+kill "$oem_pid"
+wait "$oem_pid" 2>/dev/null || true
+echo INOU-SERVICE-OK
+rmmod mechrevo_inou
+echo INOU-WRITER-OK
 insmod /fan_writer.ko
 sh /recovery.sh
 echo 0 > /sys/class/misc/inou-fan-write/fault

@@ -2,7 +2,6 @@
 use crate::aml::{self, Layout};
 use std::{
     fs, io,
-    io::Write,
     os::unix::fs::FileExt,
     path::{Path, PathBuf},
 };
@@ -223,40 +222,28 @@ impl<'a> Controller<'a> {
         Some(table)
     }
 
-    pub fn apply_fan_table(&self, table: &[u8]) -> io::Result<()> {
-        if table.len() != 0x60 {
-            return Err(io::Error::other("invalid fan table size"));
-        }
-        let dir = device_dir(self.root).ok_or_else(|| io::Error::other("INOU unavailable"))?;
-        let driver = dir.join("driver").canonicalize()?;
-        if driver != self.root.join("sys/bus/platform/drivers/mechrevo-inou")
-            || dir.join("fan_staged").symlink_metadata().is_err()
-            || dir.join("fan_apply").symlink_metadata().is_err()
-        {
-            return Err(io::Error::other("guarded writer unavailable"));
-        }
-        let mut staged = fs::OpenOptions::new()
-            .write(true)
-            .open(dir.join("fan_staged"))?;
-        staged.write_all(table)?;
-        staged.flush()?;
-        let mut apply = fs::OpenOptions::new()
-            .write(true)
-            .open(dir.join("fan_apply"))?;
-        apply.write_all(b"1\n")?;
-        apply.flush()?;
-        Ok(())
+    pub fn fan_device_path(&self) -> PathBuf {
+        self.root.join("dev/mechrevo-fan")
     }
 
     pub fn fan_writer_available(&self) -> bool {
         let Some(dir) = device_dir(self.root) else {
             return false;
         };
-        dir.join("driver")
+        if !dir
+            .join("driver")
             .canonicalize()
             .is_ok_and(|driver| driver == self.root.join("sys/bus/platform/drivers/mechrevo-inou"))
-            && dir.join("fan_staged").symlink_metadata().is_ok()
-            && dir.join("fan_apply").symlink_metadata().is_ok()
+        {
+            return false;
+        }
+        let allow_write = fs::read_to_string(
+            self.root
+                .join("sys/module/mechrevo_inou/parameters/allow_write"),
+        )
+        .ok()
+        .is_some_and(|value| matches!(value.trim(), "1" | "Y" | "y"));
+        allow_write && self.fan_device_path().exists()
     }
 
     fn read_at(&self, address: u64) -> io::Result<&'static str> {
