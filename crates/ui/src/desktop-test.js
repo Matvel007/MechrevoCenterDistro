@@ -67,11 +67,26 @@
   if (state.keyboard === sample.keyboard) return "keyboard";
   state.keyboard = sample.keyboard;
   go("curve");
+  if ($("[data-point]") || !$('[data-action="saveCurve"]').disabled) return "invented curve";
+  for (const [up, down, duty] of [[45,40,30],[65,57,51]]) {
+    if (levels().length) $('[data-action="addLevel"]').click();
+    [...document.querySelectorAll(".curveFields input")].forEach((el,i) => el.value = [up,down,duty][i]);
+    $('[data-action="setLevel"]').click();
+  }
   const point = $('[data-point="1"]');
-  const before = curves.cpu[1];
   point.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
-  if (curves.cpu[1] !== before + 1) return "curve";
+  if (draft.cpu[1].duty !== 52 || draft.cpu[1].down !== 57) return "curve";
+  $('[data-channel="gpu"]').click();
+  if ($("[data-point]")) return "GPU curve contamination";
+  $('[data-channel="cpu"]').click();
+  if ($('[data-point="1"]').getAttribute("aria-valuenow") !== "52") return "channel switch";
+  const curveThreshold = $(".curveFields input");
+  curveThreshold.value = 49;
+  curveThreshold.dispatchEvent(new Event("input", { bubbles: true }));
+  $('[data-action="setLevel"]').click();
+  if (draft.cpu[0].up !== 49) return "curve threshold";
   $('[data-action="reset"]').click();
+  if ($("[data-point]") || dirtyCurve()) return "curve reset";
   go("console");
   if (!$("#log").textContent.includes("DEMO")) return "logging";
   const bridge = window.webkit.messageHandlers.ui;

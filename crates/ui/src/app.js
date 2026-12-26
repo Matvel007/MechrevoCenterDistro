@@ -96,7 +96,7 @@ let page = "home",
   coolMode = "curve",
   generalTab = "display",
   batteryTab = "overview";
-const label = (id) => t(id === "intensity" ? "brightness" : id === "channel" ? "curveTitle" : id);
+const label = (id) => t(id === "intensity" ? "brightness" : id);
 const svg = (d, cls = "", size = 24) =>
   `<svg class="${cls}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path d="${d}"/></svg>`;
 const glyphs = {
@@ -168,8 +168,6 @@ const range = (
  <input type="range" min="0" max="100" data-key="${id}" value="${state[id]}" style="--pct:${state[id]}%"></label>`;
 const choice = (id, v, html, cls = "") =>
   `<button data-key="${id}" data-value="${v}" aria-pressed="${v === (prefs[id] ?? state[id])}" class="${cls}">${html}</button>`;
-const segments = (id, options) =>
-  `<div class="segments">${options.map((v) => choice(id, v, id === "channel" ? v.toUpperCase() : valueText(id, v))).join("")}</div>`;
 let changingProfile = false;
 let manualProfile = false;
 function automation(next, previousOnline) {
@@ -276,15 +274,6 @@ function processor(i) {
     ),
   );
 }
-function graph() {
-  const points = curves[state.channel];
-  const path = points.map((v, i) => `${i * 100},${100 - v}`).join(" ");
-  return `<div class="graph"><svg viewBox="0 0 700 100" preserveAspectRatio="none">
- <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
- <polygon fill="url(#shade)" points="0,100 ${path} 700,100"/><polyline points="${path}" stroke="currentColor" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
- ${[0, 20, 40, 60, 80, 100].map((n) => `<span style="bottom:${n}%">${n}%</span>`).join("")}
- ${points.map((v, i) => `<button role="slider" data-point="${i}" style="left:${(i * 100) / 7}%;bottom:${v}%" aria-label="${30 + 10 * i} °C" aria-valuenow="${v}"></button><em style="left:${(i * 100) / 7}%">${30 + 10 * i}°</em>`).join("")}</div>`;
-}
 function cooling() {
   if (page === "auto")
     return grid(
@@ -293,9 +282,7 @@ function cooling() {
         h("autoTitle") + `<p>${t("notice")}</p>` + live("fanRows") + btn("curve", t("curveTitle"), "primary"),
       ),
     );
-  return `<div class="grid editor">${panel(line(h("curveTitle"), segments("channel", processors)) + `<div title="${t("drag")}">${graph()}</div>` + line(btn("reset", "↶　" + t("reset")), `<span class="accent">${t("localOnly")}</span>`))}
- <div class="stack">${panel(h("fans") + live("fanRows"))}
- ${panel(line(h("boost"), toggleOnly("boost")) + `<p>${t("boostInfo")}</p>` + select("duration", [1, 5, 10]))}</div></div>`;
+  return curveEditor();
 }
 function power() {
   const tabs = ["overview", "charging", "powerFeatures"];
@@ -547,7 +534,7 @@ function settings() {
 }
 const index = {
   mode: ["mode", "linux", "eco", "balanced", "perf"],
-  curve: ["curveTitle", "fans", "boost", "duration"],
+  curve: ["curveTitle", "fans", "boost", "openCurve", "saveCurve"],
   power: [
     "charging",
     "charge",
@@ -688,6 +675,7 @@ function render() {
           "title",
         );
   main.innerHTML = title + views[page]();
+  if (page === "curve") syncCurve();
   scheduleRates();
   syncBrightness();
   $("footer").innerHTML = telemetry();
@@ -717,7 +705,6 @@ function updateDragRegion() {
   send("drag:" + JSON.stringify([left, right, bottom]));
 }
 new ResizeObserver(updateDragRegion).observe(header);
-let boostTimer;
 function change(k, v, repaint = true) {
   if (["startup", "tray", "alerts"].includes(k)) {
     send(`desktop:${k}:${v ? "on" : "off"}`);
@@ -730,20 +717,22 @@ function change(k, v, repaint = true) {
   if (target === prefs) send("save:" + JSON.stringify(prefs));
   log(`${label(k)}: ${valueText(k, v)}`, target === prefs ? "INFO" : "DEMO");
   if (k === "interval") schedule();
-  if (k === "boost" || k === "duration") {
-    clearTimeout(boostTimer);
-    if (state.boost)
-      boostTimer = setTimeout(
-        () => change("boost", false, page === "curve" || page === "auto"),
-        state.duration * 60000,
-      );
-  }
   if (repaint) render();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const { key, value, toggle, action } = b.dataset;
+  if (page === "curve") {
+    if (b.dataset.channel) {
+      channel = b.dataset.channel;
+      selected = 0;
+      render();
+      return;
+    }
+    if (b.hasAttribute("data-point")) return selectPoint(b);
+    if (action && curveAction(action) !== false) return;
+  }
   if (b.dataset.charge) return editCharge(+b.dataset.pack, b.dataset.charge);
   if (b.dataset.rate) return startRate(+b.dataset.rate);
   if (b.dataset.decision) {
@@ -803,8 +792,7 @@ document.addEventListener("click", (e) => {
       notify("copied");
       break;
     case "reset":
-      if (page === "curve") curves[state.channel] = [...defaults[state.channel]];
-      else state.color = sample.color;
+      state.color = sample.color;
       log(`${t(page)}: ${t("reset")}`, "DEMO");
       render();
       break;
@@ -815,6 +803,11 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const el = e.target,
     k = el.dataset.key;
+  if (el.closest(".curveFields")) {
+    el.closest(".curveFields").classList.add("edited");
+    syncCurve();
+    return;
+  }
   if (el.type === "search") $("#results").innerHTML = results(el.value);
   if (el.id === "panelLevel") {
     el.dataset.editing = "1";
@@ -851,25 +844,13 @@ document.addEventListener("change", (e) => {
   } else if (el.id === "hue") change("color", state.color, false);
   else if (el.dataset.key) change(el.dataset.key, el.value, el.tagName === "SELECT");
 });
-function pointValue(b, v) {
-  const values = curves[state.channel],
-    i = +b.dataset.point;
-  values[i] = Math.max(0, Math.min(100, Math.round(v)));
-  b.style.bottom = values[i] + "%";
-  b.setAttribute("aria-valuenow", values[i]);
-  const points = values.map((p, j) => `${j * 100},${100 - p}`).join(" ");
-  $(".graph polygon").setAttribute("points", `0,100 ${points} 700,100`);
-  $(".graph polyline").setAttribute("points", points);
-}
 function logPoint(b) {
-  log(
-    `${t("curve")} · ${t(state.channel)} · ${30 + 10 * b.dataset.point} °C → ${b.getAttribute("aria-valuenow")}%`,
-    "DEMO",
-  );
+  log(`${t("curve")} · ${t(channel)} · ${b.getAttribute("aria-label")} → ${b.getAttribute("aria-valuenow")}%`);
 }
 main.onpointerdown = (e) => {
   const b = e.target.closest("[data-point]");
   if (!b) return;
+  selectPoint(b);
   b.setPointerCapture(e.pointerId);
   b.onpointermove = (ev) => {
     const rect = b.parentElement.getBoundingClientRect();

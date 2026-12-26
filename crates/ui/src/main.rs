@@ -30,6 +30,7 @@ fn document() -> String {
     let data = serde_json::json!({
         "version": VERSION.replace("-beta.1"," b"),
         "prefs": settings,
+        "curves": curves::initial(),
         "locale": glib::language_names().first().map(|s|s.as_str()),
         "motion": gtk::Settings::default().is_none_or(|s|s.is_gtk_enable_animations()),
         "backend":gdk::Display::default().map(|d|d.type_().name()),
@@ -55,7 +56,7 @@ fn document() -> String {
         <script>const app={};</script><script>{}</script><script>{}</script><script>{}</script>"#,
         include_str!("apex.css"),
         data.to_string().replace('<', "\\u003c"),
-        include_str!("demo.js"),
+        concat!(include_str!("demo.js"), "\n", include_str!("curves.js")),
         include_str!("monitor.js"),
         include_str!("app.js")
     )
@@ -169,6 +170,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
         let message = value.to_string();
         match message.as_str() {
             "sample" => reader.request(&w, &web),
+            "openCurve" => curves::open(&w, &web),
             "rates" => rates.query(web.clone()),
             "rateKeep" => rates.finish(true),
             "rateCancel" => rates.finish(false),
@@ -182,7 +184,9 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
                 );
             }
             _ => {
-                if let Some(request) = message.strip_prefix("desktop:") {
+                if let Some(json) = message.strip_prefix("saveCurve:") {
+                    curves::save(&web, json);
+                } else if let Some(request) = message.strip_prefix("desktop:") {
                     desktop_state.request(&w, web.clone(), request);
                 } else if let Some(request) = message.strip_prefix("rate:") {
                     rates.start(web.clone(), changing.clone(), request.into());
@@ -305,10 +309,15 @@ mod tests {
             let screenshots = std::env::var_os("CARBON_SHOTS").map(PathBuf::from);
             if let Some(dir) = screenshots {
                 fs::create_dir_all(&dir).unwrap();
+                if let Some(file) = std::env::var_os("MECHREVO_CURVE_PREVIEW") {
+                    let draft = curves::read(&PathBuf::from(file)).unwrap();
+                    run(&format!("importCurve({});true",serde_json::to_string(&draft).unwrap())).await.unwrap();
+                }
                 for id in ["home", "system","caps", "power", "mode","cpu","gpu", "curve","auto","display","additional", "light", "settings", "console","report","search","zh-light"] {
                     let script=if id=="zh-light"{"prefs.lang='zh-CN';prefs.theme='bright';go('home');true".to_string()}else{format!("go('{id}');true")};
                     run(&script).await.unwrap();
                     if id=="home"{run("$('.tile').focus();true").await.unwrap();}
+                    if id=="curve" {run("$('[data-point=\"4\"]')?.click();true").await.unwrap();}
                     wait(260).await;
                     let surface = v
                         .snapshot_future(SnapshotRegion::Visible, SnapshotOptions::NONE)
@@ -322,6 +331,7 @@ mod tests {
                         .unwrap()
                         .savev(dir.join(format!("{id}.png")), "png", &[])
                         .unwrap();
+                    if id=="curve" {run("curveAction('reset');true").await.unwrap();}
                 }
             }
             for (width, height) in [(1280, 810), (1280, 720), (950, 650), (860, 540), (640, 480)] {
@@ -339,11 +349,23 @@ mod tests {
             assert_eq!(stored["lang"], "zh-CN");
             assert_eq!(settings(),stored);
             assert_eq!(stored["motion"],true);
+            run("go('curve');importCurve({version:1,source:'test',cpu:[{up:55,down:48,duty:61}],gpu:[]});$('[data-action=\"saveCurve\"]').click();true").await.unwrap();
+            for _ in 0..50 {
+                if run("pendingCurve===null && !dirtyCurve()").await.unwrap().to_string()=="true" {break;}
+                wait(20).await;
+            }
+            assert_eq!(curves::initial()["cpu"][0]["duty"],61);
+            v.load_html(&document(), None);
+            wait(100).await;
+            while v.is_loading() {wait(25).await;}
+            assert_eq!(run("go('curve');$('[data-point]').getAttribute('aria-valuenow')").await.unwrap().to_string(),"61");
+            fs::remove_file(path.with_file_name("curves.json")).unwrap();
             fs::remove_file(&path).unwrap();
             fs::remove_dir(path.parent().unwrap()).unwrap();
             w.close();
         });
     }
 }
+mod curves;
 mod monitor;
 mod oem;

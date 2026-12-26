@@ -881,15 +881,57 @@ section > * + *,
   width: 32px;
   height: 32px;
 }
+.editor > *, .curveFields label, .curveName {
+  min-width: 0;
+}
+.curveName {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.curveActions, .curveFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8em;
+  align-items: center;
+}
+.curveFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  color: var(--muted);
+  font-size: .85em;
+}
+.curveFields input {
+  display: block;
+  margin-top: .5em;
+  width: 100%;
+  padding: .5em;
+  background: var(--track);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  font-size: 1.15em;
+}
+.curveFields input:focus { border-color: var(--a); }
+#levelEditor > * + * { margin-top: var(--gap); }
+.editor [hidden] { display: none; }
+.curveEmpty {
+  position: absolute;
+  inset: 30% 5%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: var(--bg);
+}
 .graph {
   position: relative;
   color: var(--a);
-  margin: 6vh 16px 8vh 52px;
-  height: 28vh;
+  margin: 4vh 16px 6vh 52px;
+  height: 23vh;
   background:
     linear-gradient(var(--border) 1px, transparent 1px),
     linear-gradient(90deg, var(--border) 1px, transparent 1px);
-  background-size: calc(100% / 7) 20%;
+  background-size: calc(100% / var(--steps)) 20%;
   border-right: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
 }
@@ -928,6 +970,7 @@ section > * + *,
   background: var(--a);
   transform: rotate(45deg);
 }
+.graph button.chosen:before { box-shadow: 0 0 0 3px var(--fg); }
 .graph button:is(:hover, :focus, :active):after {
   content: attr(aria-label) " · " attr(aria-valuenow) "%";
   position: absolute;
