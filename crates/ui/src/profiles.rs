@@ -65,16 +65,51 @@ impl Profiles {
     }
 
     pub fn apply(target: &str) -> Result<(), &'static str> {
-        let state = Self::read().ok_or("noProfiles")?;
+        let request_id = super::logging::request_id();
+        let state = match Self::read() {
+            Some(state) => state,
+            None => {
+                super::logging::event(
+                    "profile_finished",
+                    serde_json::json!({
+                        "request_id": request_id, "requested": target,
+                        "outcome": "failed", "reason": "profiles_unavailable"
+                    }),
+                );
+                return Err("noProfiles");
+            }
+        };
+        let before = state.active.clone();
+        super::logging::event(
+            "profile_started",
+            serde_json::json!({
+                "request_id": request_id, "before": before, "requested": target,
+                "available": state.choices
+            }),
+        );
         if !state.choices.contains(&target) {
+            super::logging::event(
+                "profile_finished",
+                serde_json::json!({
+                    "request_id": request_id, "before": before, "requested": target,
+                    "outcome": "failed", "reason": "unsupported_profile"
+                }),
+            );
             return Err("noProfiles");
         }
-        if state.active == target {
+        if before == target {
+            super::logging::event(
+                "profile_finished",
+                serde_json::json!({
+                    "request_id": request_id, "before": before, "after": before,
+                    "outcome": "unchanged"
+                }),
+            );
             return Ok(());
         }
         let Endpoint(service, path) = *state.endpoint;
         // The system service authorizes this single operation. Never elevate the GUI.
-        state
+        let result = state
             .bus
             .call_sync(
                 Some(service),
@@ -87,12 +122,22 @@ impl Profiles {
                 5000,
                 None::<&gio::Cancellable>,
             )
-            .map_err(|e| super::control::error(e, "profileFailed"))?;
-        if Self::query(&state.bus, state.endpoint).is_some_and(|s| s.active == target) {
-            Ok(())
-        } else {
-            Err("profileFailed")
-        }
+            .map_err(|e| super::control::error(e, "profileFailed"))
+            .and_then(|_| {
+                Self::query(&state.bus, state.endpoint)
+                    .filter(|s| s.active == target)
+                    .map(|_| ())
+                    .ok_or("profileFailed")
+            });
+        super::logging::event(
+            "profile_finished",
+            serde_json::json!({
+                "request_id": request_id, "before": before, "requested": target,
+                "after": Self::read().map(|s| s.active),
+                "outcome": if result.is_ok() { "success" } else { "failed" }
+            }),
+        );
+        result
     }
 }
 

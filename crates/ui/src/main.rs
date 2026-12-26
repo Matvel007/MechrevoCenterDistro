@@ -115,6 +115,55 @@ fn export_report(parent: &gtk::ApplicationWindow, web: &glib::WeakRef<WebView>, 
     });
 }
 
+fn export_diagnostics(
+    parent: &gtk::ApplicationWindow,
+    web: &glib::WeakRef<WebView>,
+    reader: &monitor::Reader,
+) {
+    let dialog = gtk::FileChooserNative::new(
+        Some(NAME),
+        Some(parent),
+        gtk::FileChooserAction::SelectFolder,
+        None,
+        None,
+    );
+    dialog.set_do_overwrite_confirmation(false);
+    dialog.set_modal(true);
+    let web = web.clone();
+    let snapshot = reader.diagnostic_snapshot();
+    glib::MainContext::default().spawn_local(async move {
+        if dialog.run_future().await != gtk::ResponseType::Accept {
+            return;
+        }
+        let parent = dialog.filename();
+        let result = gio::spawn_blocking(move || {
+            parent
+                .as_deref()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no folder"))
+                .and_then(|path| logging::write_bundle(path, snapshot))
+        })
+        .await
+        .ok()
+        .and_then(Result::ok);
+        let script = if result.is_some() {
+            logging::event(
+                "diagnostics_export_finish",
+                serde_json::json!({"success": true}),
+            );
+            "notify('diagnosticsSaved')"
+        } else {
+            logging::event(
+                "diagnostics_export_finish",
+                serde_json::json!({"success": false}),
+            );
+            "notify('diagnosticsError')"
+        };
+        if let Some(view) = web.upgrade() {
+            view.evaluate_javascript(script, None, None, None::<&gio::Cancellable>, |_| {});
+        }
+    });
+}
+
 fn activate(app: &gtk::Application) {
     if let Some(window) = app.active_window() {
         window.present();
@@ -193,6 +242,7 @@ fn create_window(
             "rates" => rates.query(web.clone()),
             "rateKeep" => rates.finish(true),
             "rateCancel" => rates.finish(false),
+            "diagnosticsExport" => export_diagnostics(&w, &web, &reader),
             "close" => w.close(),
             "min" => w.iconify(),
             "max" => toggle_maximized(&w),
@@ -296,6 +346,19 @@ fn main() -> glib::ExitCode {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rate-trial")) {
         logging::event("process_finish", serde_json::json!({"mode": "rate_trial"}));
         return rates::guard(&std::env::args().nth(2).unwrap_or_default());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--stability-hold")) {
+        let seconds = std::env::args()
+            .nth(2)
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(30)
+            .min(300);
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        logging::event(
+            "process_finish",
+            serde_json::json!({"mode": "stability_hold"}),
+        );
+        return glib::ExitCode::SUCCESS;
     }
     if std::env::args_os()
         .skip(1)

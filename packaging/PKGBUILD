@@ -2,11 +2,12 @@
 pkgname=mechrevocenterdistro
 pkgver=${MCD_VERSION:?use packaging/build-package.sh}
 pkgrel=1
+install=mechrevocenterdistro.install
 pkgdesc='MECHREVO laptop control center'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Matvel007/MechrevoCenterDistro'
 license=('MIT' 'GPL-2.0-only')
-depends=('glibc' 'gcc-libs' 'glib2' 'gtk3' 'gtk-layer-shell' 'webkit2gtk-4.1' 'coreutils' 'polkit' 'libkscreen' 'kscreen' 'systemd')
+depends=('glibc' 'gcc-libs' 'glib2' 'gtk3' 'gtk-layer-shell' 'webkit2gtk-4.1' 'coreutils' 'polkit' 'dkms' 'libkscreen' 'kscreen' 'systemd')
 options=('!debug' '!strip')
 
 package() {

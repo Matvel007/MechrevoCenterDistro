@@ -215,17 +215,30 @@ pub struct Rates {
 impl Rates {
     pub fn query(&self, web: glib::WeakRef<WebView>) {
         if self.reading.replace(true) {
+            super::logging::event("refresh_rate_query_skipped", json!({"reason": "busy"}));
             return;
         }
         let reading = self.reading.clone();
         glib::MainContext::default().spawn_local(async move {
+            let request_id = super::logging::request_id();
+            super::logging::event(
+                "refresh_rate_query_started",
+                json!({"request_id": request_id}),
+            );
             let value = gio::spawn_blocking(snapshot).await.unwrap_or_default();
             reading.set(false);
+            super::logging::event(
+                "refresh_rate_query_finished",
+                json!({
+                    "request_id": request_id, "available": !value.is_null()
+                }),
+            );
             js(&web, &format!("showRates({value})"));
         });
     }
 
     pub fn finish(&self, keep: bool) {
+        super::logging::event("refresh_rate_confirmation", json!({"keep": keep}));
         if let Some(mut pipe) = self.answer.borrow_mut().take() {
             if keep {
                 let _ = writeln!(pipe, "keep");
@@ -234,7 +247,20 @@ impl Rates {
     }
 
     pub fn start(&self, web: glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, request: String) {
+        let request_id = super::logging::request_id();
+        super::logging::event(
+            "refresh_rate_change_started",
+            json!({
+                "request_id": request_id, "requested_token": "[redacted]"
+            }),
+        );
         if busy.replace(true) {
+            super::logging::event(
+                "refresh_rate_change_finished",
+                json!({
+                    "request_id": request_id, "outcome": "busy"
+                }),
+            );
             js(&web, "rateDone('controlBusy')");
             return;
         }
@@ -279,6 +305,10 @@ impl Rates {
             }
             rates.finish(false);
             busy.set(false);
+            super::logging::event("refresh_rate_change_finished", json!({
+                "request_id": request_id, "result": result,
+                "outcome": if result == KEPT { "success" } else if result == RESTORED { "restored" } else { "failed" }
+            }));
             js(&web, &format!("rateDone('{result}')"));
         });
     }

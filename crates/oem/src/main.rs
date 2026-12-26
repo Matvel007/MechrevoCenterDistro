@@ -15,6 +15,18 @@ use std::{
     time::Duration,
 };
 
+const SOCKET: &str = "/run/mechrevo/oem.sock";
+
+struct SocketGuard {
+    path: &'static Path,
+}
+
+impl Drop for SocketGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.path);
+    }
+}
+
 struct FanLease {
     file: fs::File,
     boost_only: bool,
@@ -473,12 +485,33 @@ fn main() -> io::Result<()> {
         println!("{status}");
         return Ok(());
     }
-    let socket = Path::new("/run/mechrevo/oem.sock");
+    let socket = Path::new(SOCKET);
     if socket.try_exists()? {
-        fs::remove_file(socket)?;
+        // Never remove a live daemon's endpoint. A stale socket is safe to
+        // reclaim only after connect(2) proves that no listener owns it.
+        match UnixStream::connect(socket) {
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AddrInUse,
+                    "OEM daemon is already running",
+                ))
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::NotFound
+                        | io::ErrorKind::BrokenPipe
+                ) =>
+            {
+                fs::remove_file(socket)?;
+            }
+            Err(err) => return Err(err),
+        }
     }
     let listener = UnixListener::bind(socket)?;
     fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
+    let _socket_guard = SocketGuard { path: socket };
     let fans = Arc::new(FanManager::new());
     let heartbeat = Arc::clone(&fans);
     std::thread::Builder::new()

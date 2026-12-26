@@ -55,9 +55,13 @@ const t = (id, n) => {
 };
 const esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const events = [];
+let logFilter = { level: "all", component: "", query: "" };
+let logRequest = 0;
 window.__mcdEvents = events;
-function log(message, level = "INFO") {
-  events.push(`${new Date().toLocaleTimeString("en-GB")}  ${level}  ${message}`);
+function log(message, level = "INFO", component = page || "ui") {
+  const requestId = `ui-${++logRequest}`;
+  const timestamp = new Date().toISOString();
+  events.push(`${timestamp}  ${level}  ${component}  ${requestId}  ${message}`);
   if (events.length > 2000) events.shift();
   if (page === "console" && $("#log")) showLog();
 }
@@ -214,6 +218,12 @@ function automation(next) {
   }
   changingProfile = true;
   autoReason = { online, target };
+  pendingProfileLog = { before: next.profile, target };
+  log(
+    `${t("auto")} · ${t("linux")}: ${next.profile ?? t("none")} → ${target} · ${t(online ? "ac" : "battery")}`,
+    "INFO",
+    "performance.profile",
+  );
   send(`profile:${target}`);
 }
 function profileCards() {
@@ -241,6 +251,7 @@ function oemCards() {
     `<button class="card" data-action="curve" aria-pressed="${!!custom}" ${!fanWriteEnabled() || changingProfile ? "disabled" : ""}><div class="symbol">${tileIcons.cool}</div><div><strong>${t("customMode")}</strong><p>${t(fanWriteEnabled() ? "customModeInfo" : "fanWriteUnverified")}</p></div></button>`,
   );
 }
+let pendingProfileLog = null;
 function profileDone(key) {
   changingProfile = false;
   const ok = key === "profileChanged";
@@ -254,7 +265,11 @@ function profileDone(key) {
     message = t("manualApplied");
   }
   notify(key, message);
-  log(message, ok ? "INFO" : "ERROR");
+  const detail = pendingProfileLog
+    ? ` · ${pendingProfileLog.before ?? t("none")} → ${pendingProfileLog.target} · ${key}`
+    : ` · ${key}`;
+  log(`${message}${detail}`, ok ? "INFO" : "ERROR", "performance.profile");
+  pendingProfileLog = null;
   if (prefs.alerts) send(`desktop:notify:${message}`);
   send("sample");
   if (["mode", "power", "settings"].includes(page)) render();
@@ -409,6 +424,7 @@ function syncBrightness() {
   $("#panelValue").textContent = percent(panel?.percent);
 }
 let rates, rateTimer, countdown;
+let pendingRateLog = null;
 function showRates(next) {
   const box = $("#rates");
   if (!box || $("#rateDialog")) return;
@@ -428,6 +444,14 @@ function showRates(next) {
 }
 function startRate(id) {
   if (!rates || id === rates.active || !rates.modes.some((m) => m[0] === id) || $("#rateDialog")) return;
+  const before = rates.modes.find(([mode]) => mode === rates.active)?.[1];
+  const target = rates.modes.find(([mode]) => mode === id)?.[1];
+  pendingRateLog = { before, target, id };
+  log(
+    `${t("rate")}: ${t("hz", fmt(before, 2))} → ${t("hz", fmt(target, 2))} · ID=${id} · ${t("seconds", 15)}`,
+    "INFO",
+    "display.rate",
+  );
   const dialog = document.createElement("dialog");
   dialog.id = "rateDialog";
   dialog.innerHTML = `<h2>${t("rate")}</h2><p>${t("loading")}</p>`;
@@ -460,7 +484,15 @@ function rateDone(key) {
   $("#rateDialog")?.remove();
   rates = null;
   notify(key);
-  log(t(key), ["rateKept", "rateRestored"].includes(key) ? "INFO" : "ERROR");
+  const detail = pendingRateLog
+    ? ` · ${t("hz", fmt(pendingRateLog.before, 2))} → ${t("hz", fmt(pendingRateLog.target, 2))} · ${key}`
+    : ` · ${key}`;
+  log(
+    `${t(key)}${detail}`,
+    ["rateKept", "rateRestored"].includes(key) ? "INFO" : "ERROR",
+    "display.rate",
+  );
+  pendingRateLog = null;
   if (["rateKept", "rateRestored"].includes(key)) notifyNative(key);
   if ($("#rates")) send("rates");
   send("sample");
@@ -757,19 +789,51 @@ function reportText() {
 function consoleView() {
   const report = page === "report";
   if (report) reportSnapshot = reportText();
+  const filters = report ? "" : `<div class="log-filters">
+    <label>${t("logLevel")} <select id="logLevel">
+      <option value="all">${t("logAll")}</option>
+      <option value="ERROR">${t("logError")}</option>
+      <option value="WARN">${t("logWarn")}</option>
+      <option value="INFO">${t("logInfo")}</option>
+    </select></label>
+    <label>${t("logComponent")} <input id="logComponent" type="search" placeholder="${t("logComponentPlaceholder")}"></label>
+    <label>${t("logSearch")} <input id="logSearch" type="search" placeholder="${t("logSearchPlaceholder")}"></label>
+  </div>`;
   return panel(
     line(
       h(report ? "report" : "log"),
-      `<div class="actions">${report ? btn("saveReport", t("saveReport"), "secondary") : btn("clear", t("clear"), "secondary")}${btn("copy", t(report ? "copyReport" : "copy"), "primary")}</div>`,
-    ) + `<pre id="log">${report ? esc(reportSnapshot) : ""}</pre>`,
+      `<div class="actions">${report ? btn("saveReport", t("saveReport"), "secondary") : btn("clear", t("clear"), "secondary")}${!report ? btn("diagnosticsExport", t("diagnosticsExport"), "secondary") : ""}${btn("copy", t(report ? "copyReport" : "copy"), "primary")}</div>`,
+    ) + filters + `<pre id="log">${report ? esc(reportSnapshot) : ""}</pre>`,
     "console",
   );
 }
+function parseLog(line) {
+  const match = line.match(/^(\S+)\s{2}(\S+)\s{2}(\S+)\s{2}(\S+)\s{2}(.*)$/);
+  return match
+    ? { timestamp: match[1], level: match[2], component: match[3], requestId: match[4], message: match[5] }
+    : { timestamp: "", level: "", component: "", requestId: "", message: line };
+}
+function filteredEvents() {
+  const query = logFilter.query.trim().toLocaleLowerCase();
+  const component = logFilter.component.trim().toLocaleLowerCase();
+  return events.filter((line) => {
+    const item = parseLog(line);
+    return (logFilter.level === "all" || item.level === logFilter.level)
+      && (!component || item.component.toLocaleLowerCase().includes(component))
+      && (!query || `${item.message} ${item.component} ${item.requestId}`.toLocaleLowerCase().includes(query));
+  });
+}
 function showLog() {
   const pre = $("#log");
-  pre.textContent = events.join("\n") || t("noEvents");
+  pre.textContent = filteredEvents().join("\n") || t(events.length ? "noFilteredEvents" : "noEvents");
   pre.scrollTop = pre.scrollHeight;
   document.querySelectorAll(".actions button").forEach((b) => (b.disabled = !events.length));
+  const level = $("#logLevel");
+  const component = $("#logComponent");
+  const query = $("#logSearch");
+  if (level) level.value = logFilter.level;
+  if (component && component.value !== logFilter.component) component.value = logFilter.component;
+  if (query && query.value !== logFilter.query) query.value = logFilter.query;
 }
 const views = {
   home,
@@ -983,6 +1047,12 @@ document.addEventListener("click", (e) => {
     const id = b.dataset.profile;
     if (changingProfile || !data?.profiles?.includes(id) || data.profile === id) return;
     changingProfile = true;
+    pendingProfileLog = { before: data.profile, target: id };
+    log(
+      `${t("linux")}: ${data.profile ?? t("none")} → ${id}`,
+      "INFO",
+      "performance.profile",
+    );
     document.querySelectorAll("[data-profile]").forEach((el) => (el.disabled = true));
     send("profile:" + id);
     return;
@@ -1032,6 +1102,7 @@ document.addEventListener("click", (e) => {
     case "max":
     case "close":
     case "github":
+      log(t(action), "INFO", "window");
       send(action);
       break;
     case "back":
@@ -1039,13 +1110,17 @@ document.addEventListener("click", (e) => {
       break;
     case "clear":
       events.length = 0;
+      logFilter = { level: "all", component: "", query: "" };
       showLog();
       break;
     case "saveReport":
       if (page === "report" && reportSnapshot) send("export:" + reportSnapshot);
       break;
+    case "diagnosticsExport":
+      send("diagnosticsExport");
+      break;
     case "copy":
-      send("copy:" + (page === "report" ? reportSnapshot : events.join("\n")));
+      send("copy:" + (page === "report" ? reportSnapshot : filteredEvents().join("\n")));
       notify("copied");
       break;
     case "reset":
@@ -1064,6 +1139,11 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "curvePicker") return selectPoint(+e.target.value);
+  if (e.target.id === "logComponent" || e.target.id === "logSearch") {
+    logFilter[e.target.id === "logComponent" ? "component" : "query"] = e.target.value;
+    showLog();
+    return;
+  }
   const el = e.target,
     k = el.dataset.key;
   if (el.closest(".curveFields")) {
@@ -1094,6 +1174,12 @@ document.addEventListener("input", (e) => {
     state.color = el.value;
     $("#hue").value = hue(el.value);
     tint();
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "logLevel") {
+    logFilter.level = e.target.value;
+    showLog();
   }
 });
 document.addEventListener("change", (e) => {

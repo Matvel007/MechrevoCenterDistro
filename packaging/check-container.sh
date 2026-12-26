@@ -1,0 +1,48 @@
+#!/bin/bash
+# Only for disposable containers in the package workflow.
+set -euo pipefail
+test -f /.dockerenv
+cd /src
+. /etc/os-release
+case "$ID" in
+    debian|ubuntu)
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+        apt-get install -y --no-install-recommends build-essential ca-certificates pkg-config file \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev desktop-file-utils
+        ;;
+    fedora)
+        dnf install -y gcc make file rpm-build pkgconf-pkg-config gtk3-devel \
+            webkit2gtk4.1-devel gtk-layer-shell-devel desktop-file-utils
+        ;;
+    arch)
+        pacman -Syu --noconfirm --needed base-devel gtk3 gtk-layer-shell webkit2gtk-4.1 \
+            dkms polkit kscreen desktop-file-utils
+        ;;
+    *) exit 1 ;;
+esac
+useradd -m builder
+mkdir /build
+cp -r Cargo.* LICENSE assets crates driver locales packaging /build/
+cd /build
+chown -R builder:builder .
+export PATH="/opt/rust/bin:$PATH"
+runuser -u builder -- sh packaging/build-package.sh
+case "$ID" in
+    debian|ubuntu) apt-get install -y --no-install-recommends ./target/packages/*.deb ;;
+    fedora) dnf install -y ./target/packages/*/*.rpm ;;
+    arch) pacman -U --noconfirm target/packages/*.pkg.tar.zst ;;
+esac
+sh packaging/smoke-check.sh /
+desktop-file-validate /usr/share/applications/io.github.Matvel007.MechrevoCenterDistro.desktop
+runuser -u builder -- timeout 20 /usr/bin/mechrevo probe >/dev/null
+case "$ID" in
+    debian|ubuntu) apt-get purge -y mechrevocenterdistro ;;
+    fedora) dnf remove -y --noautoremove mechrevocenterdistro ;;
+    arch) pacman -R --noconfirm mechrevocenterdistro ;;
+esac
+for path in /usr/bin/mechrevo /usr/lib/mechrevo/oem /usr/src/mechrevo-inou-*/dkms.conf \
+    /usr/share/applications/io.github.Matvel007.MechrevoCenterDistro.desktop; do
+    test ! -e "$path"
+done
+find target/packages -type f -exec cp '{}' /out/ \;

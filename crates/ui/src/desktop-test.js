@@ -199,6 +199,28 @@
   measure(originalData);
   go("console");
   if (!$("#log").textContent.includes("DEMO")) return "logging";
+  log("filterable info", "INFO", "monitor");
+  log("filterable warning", "WARN", "power");
+  log("filterable error", "ERROR", "monitor");
+  if (!/^\S+\s{2}INFO\s{2}monitor\s{2}ui-\d+\s{2}filterable info$/.test(events.at(-3)))
+    return "log formatting";
+  if (!$("#logLevel") || !$("#logComponent") || !$("#logSearch")) return "log filters";
+  $("#logLevel").value = "ERROR";
+  $("#logLevel").dispatchEvent(new Event("change", { bubbles: true }));
+  if (!$("#log").textContent.includes("ERROR") || $("#log").textContent.includes("filterable info"))
+    return "level filter";
+  $("#logLevel").value = "all";
+  $("#logLevel").dispatchEvent(new Event("change", { bubbles: true }));
+  $("#logComponent").value = "power";
+  $("#logComponent").dispatchEvent(new Event("input", { bubbles: true }));
+  if (!$("#log").textContent.includes("filterable warning") || $("#log").textContent.includes("filterable error"))
+    return "component filter";
+  $("#logComponent").value = "";
+  $("#logSearch").value = "ui-";
+  $("#logSearch").dispatchEvent(new Event("input", { bubbles: true }));
+  if (!$("#log").textContent.includes("ui-")) return "request filter";
+  $("#logSearch").value = "";
+  $("#logSearch").dispatchEvent(new Event("input", { bubbles: true }));
   const bridge = window.webkit.messageHandlers.ui;
   const original = bridge.postMessage;
   let copied;

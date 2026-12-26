@@ -122,6 +122,10 @@ impl Reader {
             cache: Rc::default(),
         }
     }
+
+    pub fn diagnostic_snapshot(&self) -> Option<Value> {
+        self.cache.borrow().clone()
+    }
     pub fn request(
         &self,
         window: &gtk::ApplicationWindow,

@@ -1,0 +1,29 @@
+name: Linux packages
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:13', 'ubuntu:24.04', 'fedora:44', 'archlinux:base']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, install, probe and remove
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          mkdir out
+          echo "DIST=${IMAGE%:*}" >> "$GITHUB_ENV"
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" \
+            -v "$(rustc --print sysroot):/opt/rust:ro" "$IMAGE" bash /src/packaging/check-container.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ env.DIST }}
+          path: out/*
+          if-no-files-found: error

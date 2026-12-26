@@ -241,6 +241,12 @@ main[data-page="home"] {
   --a: #37e5cf;
   --track: linear-gradient(110deg, #252f38, #171f28);
 }
+main[data-page="console"] {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 3vh;
+}
 main[data-page="general"],
 main[data-page="power"],
 main[data-page="light"] {
@@ -1322,6 +1328,13 @@ input::-webkit-slider-thumb {
 }
 .console {
   margin: 0 1.6vw;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+  flex: 1 1 auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 #log {
   background: var(--panel);
@@ -1332,9 +1345,31 @@ input::-webkit-slider-thumb {
   overflow-wrap: anywhere;
   padding: 1em 1.5em;
   overflow: auto;
-  max-height: 46vh;
+  min-height: 0;
+  flex: 1 1 auto;
+  margin-bottom: 2vh;
   -webkit-user-select: text;
   user-select: text;
+}
+.log-filters {
+  display: flex;
+  gap: 1em;
+  flex-wrap: wrap;
+  margin: 0 0 1.5vh;
+}
+.log-filters label {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  color: var(--muted);
+}
+.log-filters input,
+.log-filters select {
+  min-width: 10em;
+  background: var(--track);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  padding: .55em;
 }
 output {
   position: fixed;
