@@ -228,7 +228,7 @@
   <string id="winKeyLock">Блокировка клавиши Windows</string>
   <string id="fnKeyLock">Блокировка клавиши Fn</string>
   <string id="copilotKeyLock">Блокировка клавиши Copilot</string>
-  <string id="spcSettings">SPC Settings</string>
+  <string id="spcSettings">SPC настройки</string>
   <string id="spc">SPC Settings</string>
   <string id="spcUnavailable">SPC Settings пока недоступны</string>
   <string id="hibernationUsb">Питание USB при гибернации</string>

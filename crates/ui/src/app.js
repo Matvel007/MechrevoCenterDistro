@@ -18,7 +18,6 @@ const languages = { ru: "Русский", en: "English", "zh-CN": "简体中文"
 const locale = app.locale || navigator.language;
 const prefs = {
   lang: /^ru/i.test(locale) ? "ru" : /^zh/i.test(locale) ? "zh-CN" : "en",
-  theme: "dark",
   motion: true,
   interval: 2,
   startup: false,
@@ -30,7 +29,6 @@ const prefs = {
 };
 for (const [k, allowed] of Object.entries({
   lang: Object.keys(languages),
-  theme: ["dark", "bright", "follow"],
   motion: [true, false],
   interval: [1, 2, 5],
   startup: [true, false],
@@ -86,7 +84,7 @@ function trayLost() {
 window.onerror = (msg, url, line) => log(`${line}: ${msg}`, "ERROR");
 window.onunhandledrejection = (e) => log(String(e.reason), "ERROR");
 window.__mcdDebug = () => JSON.stringify([historyPoints.length, events.filter((e) => e.includes("  ERROR  "))]);
-const categories = ["perf", "cool", "power", "general", "light", "system"];
+const categories = ["general", "perf", "cool", "power", "light", "system"];
 const processors = ["cpu", "gpu"],
   performanceTabs = ["mode", "spc"],
   coolTabs = ["curve", "auto"];
@@ -219,15 +217,12 @@ function performance() {
   );
 }
 function spcView() {
-  return grid(
-    panel(
-      h("spcSettings") +
-        `<p>${t("spcInfo")}</p>` +
-        lockedToggle("spcCpu") +
-        lockedToggle("spcGpu") +
-        lockedButton("spcUnavailable"),
-    ),
-    panel(h("capabilities") + `<p>${t("spcOfficialOnly")}</p>` + live("capabilities", "details")),
+  return panel(
+    h("spcSettings") +
+      `<p>${t("spcInfo")}</p>` +
+      lockedToggle("spcCpu") +
+      lockedToggle("spcGpu") +
+      lockedButton("spcUnavailable"),
   );
 }
 const toggleOnly = (id) =>
@@ -518,9 +513,7 @@ function settings() {
     panel(
       h("look") +
         select("lang", Object.keys(languages)) +
-        `<div>${t("theme")}</div>` +
-       grid(...["dark", "bright", "follow"].map((v) => choice("theme", v, t(v), "theme"))) +
-       toggle("motion", "motionInfo") +
+        toggle("motion", "motionInfo") +
        select("interval", [1, 2, 5]) +
        line(`<span>${t("version", app.version)}</span>`, btn("github", app.art.github + t("github") + icon("arrow"), "secondary")),
       "spread",
@@ -549,7 +542,7 @@ const index = {
   quick: ["quickSwitch", "winKeyLock", "fnKeyLock", "copilotKeyLock"],
   spc: ["spcSettings", "spcCpu", "spcGpu"],
   light: ["color", "keyboard", "effect", "effects", "breathe"],
-  settings: ["lang", "theme", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
+  settings: ["lang", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
   cpu: ["cpu", "linux", "limits"],
   gpu: ["gpu", "graphics", "vram"],
   auto: ["autoTitle"],
@@ -650,7 +643,7 @@ function back() {
 }
 function render() {
   document.documentElement.lang = prefs.lang;
-  document.body.className = prefs.theme;
+  document.body.className = "dark";
   document.body.classList.toggle("still", !prefs.motion || !app.motion || document.hidden);
   chrome();
   const tabs = { perf: performanceTabs, cool: coolTabs, system: ["system", "caps"] }[category(page)];

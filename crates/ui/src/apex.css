@@ -252,7 +252,7 @@ main[data-page="home"] {
 .art {
   position: absolute;
   left: 44.2%;
-  top: 32.5%;
+  top: 34.5%;
   width: 51.1%;
   height: 51.2%;
 }
@@ -951,7 +951,15 @@ select {
   height: 18px;
   margin-left: 4px;
   background: var(--muted);
-  transition: transform 0.2s;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 0.75, 0.22, 1),
+    background-color 0.32s ease;
+}
+[role="switch"][aria-checked="true"]:before {
+  animation: switch-on 0.32s cubic-bezier(0.22, 0.75, 0.22, 1);
+}
+[role="switch"][aria-checked="false"]:before {
+  animation: switch-off 0.32s cubic-bezier(0.22, 0.75, 0.22, 1);
 }
 [role="switch"][aria-checked="true"] {
   background: #166359;
@@ -959,6 +967,22 @@ select {
 [role="switch"][aria-checked="true"]:before {
   transform: translateX(23px);
   background: #37e5cf;
+}
+@keyframes switch-on {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(23px);
+  }
+}
+@keyframes switch-off {
+  from {
+    transform: translateX(23px);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 #rates .segments {
   flex-wrap: wrap;

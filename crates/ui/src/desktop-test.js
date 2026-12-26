@@ -2,13 +2,10 @@
   try {
   const errors = [];
   const originalData = data;
-  for (const theme of ["bright", "follow", "dark"]) {
-    prefs.theme = theme;
-    go("home");
-    measure({ ...originalData, model: "Long model ".repeat(45) });
-    if (!document.body.classList.contains(theme) || main.scrollWidth > main.clientWidth + 1)
-      return "theme or model overflow";
-  }
+  go("home");
+  measure({ ...originalData, model: "Long model ".repeat(45) });
+  if (!document.body.classList.contains("dark") || main.scrollWidth > main.clientWidth + 1)
+    return "dark theme or model overflow";
   go("home");
   const tile = $(".tile");
   tile.focus();
