@@ -150,12 +150,13 @@ function levelEditor() {
 }
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
+  const apply = `<button data-action="applyCurve" class="primary" disabled>${t("applyCurve")}</button>`;
   return `<div class="grid editor">${panel(
-    line(h("curveTitle"),`<div class="segments">${tabs}</div>`) +
+    line(h("curveTitle"),`<div class="segments">${tabs}</div>${apply}`) +
     line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
     presetButtons() +
     line(`<strong>↑ ${t("curveAxis")}</strong>`,`<small>${t("drag")}</small>`,"axisTitle") + graph() +
-    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}${lockedButton("applyCurve")}</div>` +
+    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}</div>` +
     `<p><span data-live="curveMode" class="curveName">${curveMode()}</span> · ${t("curveLocalHint")}</p>`)}
     <div class="stack">${levels().length ? panel(`<div id="levelEditor">${levelEditor()}</div>`) : ""}
     ${panel(h("fans")+live("currentPwm")+live("fanRows")+lockedToggle("boost","unsupported"))}</div></div>`;
