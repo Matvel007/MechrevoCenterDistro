@@ -9,11 +9,11 @@ case "$ID" in
         export DEBIAN_FRONTEND=noninteractive
         apt-get update
         apt-get install -y --no-install-recommends build-essential ca-certificates pkg-config file \
-            libgtk-3-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev desktop-file-utils
+            libgtk-3-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libsystemd-dev desktop-file-utils
         ;;
     fedora)
         dnf install -y gcc make file rpm-build pkgconf-pkg-config gtk3-devel \
-            webkit2gtk4.1-devel gtk-layer-shell-devel desktop-file-utils
+            webkit2gtk4.1-devel gtk-layer-shell-devel systemd-devel desktop-file-utils
         ;;
     arch)
         pacman -Syu --noconfirm --needed base-devel gtk3 gtk-layer-shell webkit2gtk-4.1 \
@@ -34,6 +34,11 @@ case "$ID" in
     arch) pacman -U --noconfirm target/packages/*.pkg.tar.zst ;;
 esac
 sh packaging/smoke-check.sh /
+test -L /etc/systemd/system/multi-user.target.wants/mechrevo-oem.service
+if /usr/lib/mechrevo/oem --prepare-driver; then
+    echo "Unexpected INOU activation in a hardware-free container" >&2
+    exit 1
+fi
 desktop-file-validate /usr/share/applications/io.github.Matvel007.MechrevoCenterDistro.desktop
 runuser -u builder -- timeout 20 /usr/bin/mechrevo probe >/dev/null
 case "$ID" in
@@ -42,7 +47,9 @@ case "$ID" in
     arch) pacman -R --noconfirm mechrevocenterdistro ;;
 esac
 for path in /usr/bin/mechrevo /usr/lib/mechrevo/oem /usr/src/mechrevo-inou-*/dkms.conf \
+    /etc/systemd/system/multi-user.target.wants/mechrevo-oem.service \
     /usr/share/applications/io.github.Matvel007.MechrevoCenterDistro.desktop; do
     test ! -e "$path"
+    test ! -L "$path"
 done
 find target/packages -type f -exec cp '{}' /out/ \;

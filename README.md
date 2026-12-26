@@ -43,7 +43,7 @@ Download the package for your system from [Releases](https://github.com/Matvel00
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
 
-OEM controls require a compatible laptop, matching kernel headers and the INOU driver. See the release notes for setup. To report a problem, use **Console → Export diagnostics**.
+Install matching kernel headers before the package, then reboot. The OEM service loads the INOU driver automatically on compatible hardware. To report a problem, use **Console → Export diagnostics**.
 
 ---
 

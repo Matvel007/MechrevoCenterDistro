@@ -17,6 +17,25 @@ use std::{
 
 const SOCKET: &str = "/run/mechrevo/oem.sock";
 
+#[link(name = "systemd")]
+extern "C" {
+    fn sd_uid_get_seats(
+        uid: u32,
+        require_active: i32,
+        seats: *mut *mut *mut std::ffi::c_char,
+    ) -> i32;
+}
+
+fn local_client(stream: &UnixStream) -> bool {
+    let Ok(peer) = rustix::net::sockopt::socket_peercred(stream) else {
+        return false;
+    };
+    let uid = peer.uid.as_raw();
+    // SO_PEERCRED is supplied by the kernel. A NULL output requests only
+    // the count of active local seats; errors and remote-only users fail closed.
+    uid == 0 || unsafe { sd_uid_get_seats(uid, 1, std::ptr::null_mut()) > 0 }
+}
+
 struct SocketGuard {
     path: &'static Path,
 }
@@ -474,6 +493,11 @@ fn serve(
 
 fn main() -> io::Result<()> {
     let controller = Controller::detect(Path::new("/"));
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--prepare-driver")) {
+        return controller
+            .ok_or_else(|| io::Error::other("unsupported INOU firmware"))?
+            .prepare_driver();
+    }
     if std::env::args_os().nth(1).is_some() {
         if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--fan-status")) {
             return Err(io::Error::other("unknown command"));
@@ -510,7 +534,8 @@ fn main() -> io::Result<()> {
         }
     }
     let listener = UnixListener::bind(socket)?;
-    fs::set_permissions(socket, fs::Permissions::from_mode(0o660))?;
+    // Clients need connect permission, but only active local users may send requests.
+    fs::set_permissions(socket, fs::Permissions::from_mode(0o666))?;
     let _socket_guard = SocketGuard { path: socket };
     let fans = Arc::new(FanManager::new());
     let heartbeat = Arc::clone(&fans);
@@ -541,6 +566,9 @@ fn main() -> io::Result<()> {
         listener.set_nonblocking(cycle.table.is_some())?;
         match listener.accept() {
             Ok((connection, _)) => {
+                if !local_client(&connection) {
+                    continue;
+                }
                 let _ = serve(connection, controller.as_ref(), &fans, &mut cycle);
             }
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => {

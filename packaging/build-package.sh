@@ -46,9 +46,9 @@ install -Dm644 assets/mechrevo.svg "$stage/usr/share/icons/hicolor/scalable/apps
 for locale in en ru zh-CN; do
     install -Dm644 "locales/$locale.xml" "$stage/usr/share/mechrevo/locales/$locale.xml"
 done
-mkdir -p "$stage/usr/src/mechrevo-inou-0.1.0-beta.1"
+mkdir -p "$stage/usr/src/mechrevo-inou-0.1.0"
 for source in dkms.conf Makefile mechrevo_inou.c fan_guard.h; do
-    install -m644 "driver/$source" "$stage/usr/src/mechrevo-inou-0.1.0-beta.1/"
+    install -m644 "driver/$source" "$stage/usr/src/mechrevo-inou-0.1.0/"
 done
 for mode in power-saver balanced performance; do
     install -Dm644 "assets/mechrevo-mode-$mode.svg" "$stage/usr/share/icons/hicolor/scalable/apps/mechrevo-mode-$mode.svg"
@@ -90,7 +90,7 @@ set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
     modprobe -r mechrevo_inou 2>/dev/null || true
     if command -v dkms >/dev/null 2>&1; then
-        dkms remove -m mechrevo-inou -v 0.1.0-beta.1 --all 2>/dev/null || true
+        dkms remove -m mechrevo-inou -v 0.1.0 --all 2>/dev/null || true
     fi
     systemctl daemon-reload 2>/dev/null || true
 fi
@@ -108,10 +108,10 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version
+Version: $version-2
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
-Depends: $libs, pkexec, polkitd, dkms, coreutils
+Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod
 Recommends: libkscreen-bin | libkf6screen-bin | libkf5screen-bin
 Description: MECHREVO laptop control center
 EOF

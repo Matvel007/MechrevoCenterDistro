@@ -98,6 +98,49 @@ impl<'a> Controller<'a> {
         })
     }
 
+    // An ACPI HID is not proof of the register map. Loading the module is
+    // allowed only for a matching AML reader and an unclaimed resource.
+    fn load_policy(&self) -> Option<bool> {
+        if self.layout.offset != 0x751 {
+            return None;
+        }
+        locate(self.root, &self.layout, 0x7c6)?;
+        Some(
+            self.layout.custom_mode
+                && self.layout.fan_flags
+                && self.layout.fan_versions
+                && self.layout.writable.len() == MODES.len()
+                && locate(self.root, &self.layout, 0xf5f).is_some(),
+        )
+    }
+
+    pub fn prepare_driver(&self) -> io::Result<()> {
+        if self.driver_dir().is_none() {
+            let guarded = self.load_policy().ok_or_else(|| {
+                io::Error::other("unverified INOU layout, device conflict or missing resource")
+            })?;
+            let mut command = std::process::Command::new("modprobe");
+            command
+                .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+                .args(["--use-blacklist", "mechrevo_inou"]);
+            if guarded {
+                command.arg("auto_write=1");
+            }
+            if !command.status()?.success() {
+                return Err(io::Error::other(
+                    "INOU module load failed; check DKMS and kernel headers",
+                ));
+            }
+        }
+        if self.driver_dir().is_none() || self.byte(self.layout.offset).is_none() {
+            return Err(io::Error::other("INOU driver did not bind or read back"));
+        }
+        if !self.fan_writer_available() {
+            eprintln!("INOU is read-only: hardware write support not confirmed");
+        }
+        Ok(())
+    }
+
     fn address(&self) -> io::Result<u64> {
         locate(self.root, &self.layout, self.layout.offset)
             .ok_or_else(|| io::Error::other("no exclusive INOU resource"))
@@ -574,6 +617,25 @@ mod tests {
             },
         };
         let path = root.join("dev/mem");
+        assert_eq!(ec.load_policy(), None);
+        ec.layout.offset = 0x751;
+        assert_eq!(ec.load_policy(), Some(false));
+        ec.layout.custom_mode = true;
+        ec.layout.fan_flags = true;
+        ec.layout.fan_versions = true;
+        ec.layout.writable = vec!["performance", "balanced", "power-saver"];
+        assert_eq!(ec.load_policy(), Some(true));
+        fs::write(root.join("proc/iomem"), "3000-3eff : INOU0000:17").unwrap();
+        assert_eq!(ec.load_policy(), Some(false));
+        fs::write(root.join("proc/iomem"), "3000-3fff : INOU0000:17").unwrap();
+        fs::create_dir(dir.join("driver")).unwrap();
+        assert_eq!(ec.load_policy(), None);
+        fs::remove_dir(dir.join("driver")).unwrap();
+        ec.layout.offset = 0x456;
+        ec.layout.custom_mode = false;
+        ec.layout.fan_flags = false;
+        ec.layout.fan_versions = false;
+        ec.layout.writable = vec!["performance"];
         fs::write(&path, []).unwrap();
         assert!(ec.apply("performance").is_err());
         assert_eq!(fs::metadata(&path).unwrap().len(), 0);

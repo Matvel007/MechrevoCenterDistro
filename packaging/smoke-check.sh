@@ -19,6 +19,6 @@ for locale in en ru zh-CN; do
     cmp "locales/$locale.xml" "$root/usr/share/mechrevo/locales/$locale.xml"
 done
 for file in dkms.conf Makefile mechrevo_inou.c fan_guard.h; do
-    test -s "$root/usr/src/mechrevo-inou-0.1.0-beta.1/$file"
+    test -s "$root/usr/src/mechrevo-inou-0.1.0/$file"
 done
 test -x "$root/usr/lib/mechrevo/dkms-helper"

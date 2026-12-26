@@ -1,12 +1,12 @@
 [Unit]
 Description=Mechrevo OEM performance mode service
-After=systemd-udev-settle.service
-ConditionPathExists=/sys/module/mechrevo_inou
+After=systemd-modules-load.service dkms.service systemd-logind.service
+ConditionPathExistsGlob=/sys/bus/platform/devices/INOU0000:*
 
 [Service]
 Type=simple
+ExecCondition=/usr/lib/mechrevo/oem --prepare-driver
 ExecStart=/usr/lib/mechrevo/oem
-Group=users
 RuntimeDirectory=mechrevo
 RuntimeDirectoryMode=0755
 StateDirectory=mechrevo

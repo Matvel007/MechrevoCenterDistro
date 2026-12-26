@@ -76,6 +76,9 @@ static DEVICE_ATTR_ADMIN_RO(mode_keys);
 static bool allow_write;
 module_param(allow_write, bool, 0600);
 MODULE_PARM_DESC(allow_write, "Enable guarded FAN_V3 table writes");
+static bool auto_write;
+module_param(auto_write, bool, 0400);
+MODULE_PARM_DESC(auto_write, "Check FAN_V3 after userspace verifies the AML layout");
 
 static int read_locked(struct device *dev, u16 offset)
 {
@@ -1244,6 +1247,23 @@ static int inou_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, ec);
 	mutex_lock(&ec->lock);
 	ret = read_locked(dev, FAN_CTRL);
+	/* No probe writes: require unambiguous FAN_V3 (not FAN3P5),
+	 * two matching reads, a complete table window, and the AML writer.
+	 * The operation-specific guards still apply after activation.
+	 */
+	if (auto_write && !allow_write && ret >= 0 && ret < 0xfe &&
+	    (ret & (BIT(6) | BIT(1))) == BIT(6) &&
+	    resource_size(mem) >= 0xf00 + FAN_TABLE_SIZE &&
+	    acpi_has_method(ACPI_HANDLE(dev), "ECRW")) {
+		int version = read_locked(dev, FAN_VERSION);
+		int mode = read_locked(dev, MODE);
+
+		if (version >= 0 && version < 0xfe && (version & BIT(3)) &&
+		    (mode == 0 || mode == 0x10 || mode == 0xa0) &&
+		    read_locked(dev, FAN_VERSION) == version &&
+		    read_locked(dev, FAN_CTRL) == ret)
+			allow_write = true;
+	}
 	mutex_unlock(&ec->lock);
 	if (ret >= 0 && ret < 0xfe && (ret & BIT(6))) {
 		struct device *hwmon;

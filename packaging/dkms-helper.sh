@@ -3,7 +3,7 @@ set -u
 
 module=mechrevo_inou
 name=mechrevo-inou
-version=0.1.0-beta.1
+version=0.1.0
 source_dir="/usr/src/$name-$version"
 dry_run=${MECHREVO_DKMS_DRY_RUN:-0}
 
@@ -24,18 +24,28 @@ install_driver() {
         warn "DKMS source is missing at $source_dir; OEM hardware controls remain disabled."
         return 0
     fi
-    kernel="$(uname -r)"
-    if [ ! -e "/lib/modules/$kernel/build" ]; then
-        warn "kernel headers for $kernel are missing; OEM hardware controls remain disabled."
-        return 0
+    # RPM upgrades do not execute the old package's final removal script.
+    # Retire only the previous INOU registration, never unrelated DKMS modules.
+    if dkms status -m "$name" -v 0.1.0-beta.1 2>/dev/null | grep -q .; then
+        dkms remove -m "$name" -v 0.1.0-beta.1 --all ||
+            warn "previous INOU registration could not be removed; check dkms status"
     fi
+    kernel="$(uname -r)"
     if ! dkms status -m "$name" -v "$version" 2>/dev/null | grep -q .; then
         if ! dkms add -m "$name" -v "$version"; then
             warn "DKMS could not add $name/$version; OEM hardware controls remain disabled."
             return 0
         fi
     fi
-    if ! dkms build -m "$name" -v "$version" -k "$kernel"; then
+    if [ ! -e "/lib/modules/$kernel/build" ]; then
+        warn "kernel headers for $kernel are missing; OEM hardware controls remain disabled."
+        return 0
+    fi
+    if dkms status -m "$name" -v "$version" -k "$kernel" | grep -q ': installed'; then
+        return 0
+    fi
+    if ! dkms status -m "$name" -v "$version" -k "$kernel" | grep -q ': built' &&
+       ! dkms build -m "$name" -v "$version" -k "$kernel"; then
         warn "DKMS could not build $name/$version for $kernel; OEM hardware controls remain disabled."
         return 0
     fi

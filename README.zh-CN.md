@@ -43,7 +43,7 @@
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
 
-厂商专属功能需要兼容的机型、与内核匹配的头文件和 INOU 驱动。设置方法见发行说明。遇到问题时，可在**控制台 → 导出诊断信息**中收集日志。
+请先安装与内核匹配的头文件，安装软件包后重启。在兼容设备上，OEM 服务会自动加载 INOU 驱动。遇到问题时，可在**控制台 → 导出诊断信息**中收集日志。
 
 ---
 

@@ -1,6 +1,6 @@
 Name: mechrevocenterdistro
 Version: %{mcd_version}
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: MECHREVO laptop control center
 License: MIT AND GPL-2.0-only
 Requires: gtk3
@@ -12,6 +12,8 @@ Requires: /usr/bin/pkexec
 Requires: /usr/bin/kscreen-doctor
 Requires: polkit
 Requires: dkms
+Requires: systemd
+Requires: kmod
 %global debug_package %{nil}
 
 %description
@@ -42,7 +44,7 @@ systemctl daemon-reload 2>/dev/null || :
 /usr/lib/systemd/system/mechrevo-oem.service
 /etc/xdg/autostart/mechrevo-oem-osd.desktop
 %{_usr}/share/mechrevo/locales/*.xml
-%{_usr}/src/mechrevo-inou-0.1.0-beta.1/
+%{_usr}/src/mechrevo-inou-0.1.0/
 %{_datadir}/icons/hicolor/scalable/apps/mechrevo-mode-*.svg
 %{_datadir}/applications/io.github.Matvel007.MechrevoCenterDistro.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Matvel007.MechrevoCenterDistro.svg
