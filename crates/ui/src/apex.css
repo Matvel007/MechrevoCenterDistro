@@ -1173,6 +1173,15 @@ input::-webkit-slider-thumb {
   background: var(--fg);
   border: 2px solid var(--panel);
 }
+.keys > .line { flex-wrap: wrap; gap: .5em; }
+.keys > .line small { color: var(--muted); }
+[data-live="lightingZones"] {
+  overflow-wrap: anywhere;
+  margin-top: 3vh;
+}
+[data-live="lightingZones"] h2 { margin-bottom: .45em; }
+[data-live="lightingZones"] .row { gap: 1em; }
+[data-live="lightingZones"] .row span { text-align: right; }
 .board svg {
   width: 100%;
   height: auto;

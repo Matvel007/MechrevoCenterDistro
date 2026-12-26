@@ -208,6 +208,16 @@
   <string id="nightInfo">Более тёплые цвета вечером</string>
   <string id="keyboard">Клавиатура</string>
   <string id="zone">Предпросмотр: вся клавиатура</string>
+  <string id="lightingZones">Зоны подсветки в Linux</string>
+  <string id="noLightingZones">Linux не сообщает о доступных зонах. Предпросмотр меняет только изображение клавиатуры.</string>
+  <string id="lightBar">Световая полоса</string>
+  <string id="lightLogo">Логотип</string>
+  <string id="lightHinge">Шарнир экрана</string>
+  <string id="lightTouchpad">Тачпад</string>
+  <string id="lightRgb">RGB</string>
+  <string id="lightMono">Одноцветная</string>
+  <string id="lightMulti">Многоцветная</string>
+  <string id="lightUnknown">Тип подсветки неизвестен</string>
   <string id="effects">Эффект и яркость</string>
   <string id="effect">Эффект</string>
   <string id="static">Постоянный свет</string>

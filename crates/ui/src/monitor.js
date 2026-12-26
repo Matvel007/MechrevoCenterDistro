@@ -160,6 +160,15 @@ function capabilities() {
     panel(h("constraints") + list.slice(4).join("") + `<p>${t("accessInfo")}</p>`),
   );
 }
+function lightingZones() {
+  const zones = data?.lighting ?? [];
+  return h("lightingZones") + (zones.length ? zones.map(z => {
+    const f = data.features.find(f => f.operation === z.kind && f.device === z.device);
+    const level = f?.percent == null ? "" : ` · ${percent(f.percent)}`;
+    return line(`<div>${t(z.kind)} · ${t(z.color)}<p>${text(z.device)}</p></div>`,
+      `<span>${t(f?.access ?? "unknown")}${level}</span>`, "row");
+  }).join("") : `<p>${t(data ? "noLightingZones" : "loading")}</p>`);
+}
 function fanRows() {
   const fans = data?.fans ?? [];
   return fans.length
@@ -306,6 +315,7 @@ const regions = {
   cpuView,
   gpuView,
   fanRows,
+  lightingZones,
   fanControl: () => data?.fan_controls?.length
     ? data.fan_controls.map(({label,mode}) =>
         line(text(label), `<strong>${t(mode)}</strong>`, "row")).join("")

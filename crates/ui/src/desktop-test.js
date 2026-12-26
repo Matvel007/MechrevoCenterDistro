@@ -82,6 +82,13 @@
   if (page !== "caps" || !main.textContent.includes(t("constraints"))) return "capabilities";
   $(".back").click();
   $('[data-action="light"]').click();
+  const zones = () => $('[data-live="lightingZones"]').textContent;
+  measure({...originalData, lighting:[{device:"vendor:rgb:logo",kind:"lightLogo",color:"lightRgb"}],
+    features:[{device:"vendor:rgb:logo",operation:"lightLogo",access:"readOnly",percent:0}]});
+  if (!zones().includes(t("lightLogo")) || !zones().includes("0%")) return "lighting inventory";
+  measure({...originalData, lighting:[]});
+  if (!zones().includes(t("noLightingZones")) || zones().includes("vendor:rgb:logo")) return "stale lighting zone";
+  measure(originalData);
   $('[data-key="color"]').click();
   if (state.color !== palette[0]) return "color";
   $('[data-toggle="keyboard"]').click();

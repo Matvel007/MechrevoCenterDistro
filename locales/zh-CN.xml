@@ -208,6 +208,16 @@
   <string id="nightInfo">夜间使用暖色</string>
   <string id="keyboard">键盘</string>
   <string id="zone">预览：整个键盘</string>
+  <string id="lightingZones">Linux 灯光区域</string>
+  <string id="noLightingZones">Linux 未报告可用的灯光区域。预览仅改变键盘示意图。</string>
+  <string id="lightBar">灯带</string>
+  <string id="lightLogo">徽标</string>
+  <string id="lightHinge">屏幕转轴</string>
+  <string id="lightTouchpad">触控板</string>
+  <string id="lightRgb">RGB</string>
+  <string id="lightMono">单色</string>
+  <string id="lightMulti">多色</string>
+  <string id="lightUnknown">灯光类型未知</string>
   <string id="effects">效果和亮度</string>
   <string id="effect">效果</string>
   <string id="static">常亮</string>

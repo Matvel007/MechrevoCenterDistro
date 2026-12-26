@@ -10,6 +10,63 @@ fn files(root: &Path, dir: &str, values: &[(&str, &str)]) {
 }
 
 #[test]
+fn lighting_zones_keep_identity_and_do_not_infer_rgb_from_brightness() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut monitor = Monitor::new(root);
+    for led in [
+        "input7::capslock",
+        "phy0-led",
+        "vendor:rgb:status",
+        "vendor::not_kbd_backlight",
+        "vendor:white:kbd_backlight-1",
+        "vendor::kbd_backlight-2",
+        "vendor:multi:logo",
+        "uniwill:rgb:status",
+        "vendor::hinge",
+    ] {
+        files(
+            root,
+            &format!("sys/class/leds/{led}"),
+            &[("brightness", "1"), ("max_brightness", "4")],
+        );
+    }
+    let rgb = "sys/class/leds/vendor::kbd_backlight-2";
+    files(
+        root,
+        rgb,
+        &[
+            ("multi_index", "blue red green\n"),
+            ("multi_intensity", "1 0 2"),
+        ],
+    );
+    files(
+        root,
+        "sys/class/leds/vendor:multi:logo",
+        &[("multi_index", "amber white")],
+    );
+    let s = monitor.snapshot();
+    assert_eq!(s.lighting.len(), 5);
+    let colors = |kind| {
+        s.lighting
+            .iter()
+            .filter(|z| z.kind == kind)
+            .map(|z| z.color)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(colors("keyboard"), ["lightRgb", "lightMono"]);
+    assert_eq!(colors("lightBar"), ["lightRgb"]);
+    assert_eq!(colors("lightLogo"), ["lightMulti"]);
+    assert_eq!(colors("lightHinge"), ["lightUnknown"]);
+    assert!(s
+        .features
+        .iter()
+        .all(|f| f.percent == Some(25.) && f.access == Access::ReadOnly));
+    fs::remove_dir_all(root.join(rgb)).unwrap();
+    assert_eq!(monitor.snapshot().lighting.len(), 4);
+}
+
+#[test]
 fn unknown_device_and_hotplug() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

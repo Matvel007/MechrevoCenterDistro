@@ -470,12 +470,13 @@ const palette = [
 function lighting() {
   return grid(
     panel(
-      h("keyboard") +
-        `<div class="board ${state.keyboard ? state.effect : "static"}">${app.art.keyboard}</div><p>${t("zone")}</p>`,
+      line(h("keyboard"),`<small>${t("zone")}</small>`) +
+        `<div class="board ${state.keyboard ? state.effect : "static"}">${app.art.keyboard}</div>` +
+        live("lightingZones"),
       "keys",
     ),
     panel(
-      toggle("keyboard") +
+      h("preview") + toggle("keyboard") +
         select("effect", ["static", "breathe", "spectrum"]) +
         range("intensity") +
         line(h("color"), `<b class="accent" id="hex">${state.color.toUpperCase()}</b>`) +
@@ -562,7 +563,7 @@ const index = {
   display: ["rate", "brightness", "internalPanel"],
   quick: ["quickSwitch", "winKeyLock", "fnKeyLock", "copilotKeyLock", "osd"],
   spc: ["spcSettings", "spcCpu", "spcGpu"],
-  light: ["color", "keyboard", "effect", "effects", "breathe"],
+  light: ["color", "keyboard", "effect", "effects", "breathe", "lightingZones", "lightBar", "lightLogo"],
   settings: ["lang", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
   cpu: ["cpu", "linux", "limits"],
   gpu: ["gpu", "graphics", "vram"],

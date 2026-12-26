@@ -1,5 +1,6 @@
 //! Linux inventory, measurements and narrowly scoped power-supply controls.
 mod graphics;
+mod lighting;
 mod power;
 mod sensors;
 
@@ -12,6 +13,7 @@ use std::{
 };
 
 pub use graphics::Gpu;
+pub use lighting::Zone;
 pub use power::{set_charging, Battery, Power, CHARGE_HELPER};
 pub use sensors::{Fan, FanControl};
 
@@ -63,6 +65,7 @@ pub struct Snapshot {
     pub pwm: Option<std::collections::BTreeMap<u32, f64>>,
     pub power: Power,
     pub features: Vec<Feature>,
+    pub lighting: Vec<Zone>,
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
@@ -210,15 +213,12 @@ impl Monitor {
                 })
             });
         let mut features = vec![];
+        let lighting = lighting::scan(root, &mut features);
         for (dir, key, op) in [
             ("backlight", "brightness", "brightness"),
-            ("leds", "brightness", "keyboard"),
             ("platform-profile", "profile", "platform"),
         ] {
             for entry in entries(&root.join("sys/class").join(dir)) {
-                if dir == "leds" && !name(&entry).contains("kbd_backlight") {
-                    continue;
-                }
                 features.push(Feature {
                     device: name(&entry).into(),
                     operation: op,
@@ -244,6 +244,7 @@ impl Monitor {
             pwm,
         } = sensors::scan(root);
         Snapshot {
+            lighting,
             vendor: dmi(root, "sys_vendor"),
             model: dmi(root, "product_name").or_else(|| dmi(root, "board_name")),
             bios: dmi(root, "bios_version"),

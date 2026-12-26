@@ -208,6 +208,16 @@
   <string id="nightInfo">Warmer colors in the evening</string>
   <string id="keyboard">Keyboard</string>
   <string id="zone">Preview: entire keyboard</string>
+  <string id="lightingZones">Lighting zones in Linux</string>
+  <string id="noLightingZones">Linux reports no available zones. The preview only changes the keyboard illustration.</string>
+  <string id="lightBar">Light bar</string>
+  <string id="lightLogo">Logo</string>
+  <string id="lightHinge">Display hinge</string>
+  <string id="lightTouchpad">Touchpad</string>
+  <string id="lightRgb">RGB</string>
+  <string id="lightMono">Single color</string>
+  <string id="lightMulti">Multicolor</string>
+  <string id="lightUnknown">Unknown lighting type</string>
   <string id="effects">Effect and brightness</string>
   <string id="effect">Effect</string>
   <string id="static">Steady</string>

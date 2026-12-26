@@ -130,6 +130,12 @@ fn report(s: &Snapshot, lang: &str, profile: Option<&str>) -> String {
             ),
         );
     }
+    for zone in &s.lighting {
+        row(
+            zone.kind,
+            format!("{} · {}", value(Some(&zone.device)), t(zone.color)),
+        );
+    }
     for op in [
         "brightness",
         "keyboard",
