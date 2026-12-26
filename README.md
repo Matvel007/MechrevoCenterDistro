@@ -1,41 +1,32 @@
-[![Русский](https://img.shields.io/badge/README-Русский-37E5CF?style=flat-square&labelColor=181D22)](README.ru.md)
+[![Русский](https://img.shields.io/badge/Русский-25343D)](README.ru.md)
+[![简体中文](https://img.shields.io/badge/简体中文-25343D)](README.zh-CN.md)
+[![Technical guide](https://img.shields.io/badge/Technical_guide-00796B)](TECHNICAL.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-00796B)](LICENSE)
 
 # MechrevoCenterDistro
 
-An independent Rust control center for MECHREVO laptops running Linux.
+An independent Linux control center for MECHREVO laptops. Switch performance modes, tune fan curves and adjust keyboard lighting from one window.
 
-**Release · Version: 1.0.0**
+Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux · KDE Plasma · Wayland**.
 
-The first public release is planned after monitoring and controls have been verified on supported hardware. Current builds are for development and testing.
+<p align="center">
+  <a href="assets/screenshots/en/home.png"><img src="assets/screenshots/en/home.png" width="49%" alt="Home"></a>
+  <a href="assets/screenshots/en/light.png"><img src="assets/screenshots/en/light.png" width="49%" alt="Keyboard lighting"></a><br>
+  <a href="assets/screenshots/en/curve.png"><img src="assets/screenshots/en/curve.png" width="49%" alt="Cooling · Custom curve"></a>
+  <a href="assets/screenshots/en/settings.png"><img src="assets/screenshots/en/settings.png" width="49%" alt="Settings"></a>
+</p>
 
-- **Target distributions:** Debian, Ubuntu, Fedora and Arch Linux
-- **Languages:** English, Russian and Simplified Chinese
+## Features
 
-## Internal package installation
+- **Monitoring** — track CPU and GPU temperatures, memory usage, fan speeds and battery health.
+- **Performance** — switch laptop modes and set separate Linux power profiles for AC and battery.
+- **Cooling** — edit CPU and GPU fan curves, enable Fan Boost or return to automatic control.
+- **Display** — adjust brightness and refresh rate, or switch between hybrid and dedicated graphics.
+- **Keyboard** — choose RGB colors, brightness and effects, and toggle Fn Lock and Win Lock.
+- **Quick controls** — toggle the touchpad, microphone and camera. See mode changes on screen even when the main window is closed.
 
-Install one package for your distribution with the system package manager. It resolves runtime dependencies from configured repositories. Rust and build tools are not required to run the application. Packages are not publicly released yet.
+Press **Ctrl+K** to find a setting. Available controls depend on your laptop, drivers and desktop environment.
 
-| System | Install from the package directory | Remove |
-|---|---|---|
-| Debian, Ubuntu | `sudo apt install ./mechrevocenterdistro_*.deb` | `sudo apt remove mechrevocenterdistro` |
-| Fedora | `sudo dnf install ./mechrevocenterdistro-*.rpm` | `sudo dnf remove mechrevocenterdistro` |
-| Arch Linux, CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` | `sudo pacman -R mechrevocenterdistro` |
+---
 
-The window runs as a regular user. When a supported charging setting needs administrator privileges, **Authorize and apply** requests system authorization for that operation only. Features depend on drivers and the desktop environment.
-
-## Developer build
-
-Run `sh packaging/build-package.sh` on the target distribution with `dpkg-dev`, `rpm-build` or `base-devel` respectively. Packages go to `target/packages/`. The per-user development install below does not install the system helper.
-
-Install stable Rust, pkg-config, GTK 3 and WebKitGTK 4.1 development files.
-Run `cargo build --locked` and `cargo run --locked` from the repository root.
-
-For a read-only report without a desktop session, run `cargo run --locked -- probe` or `~/.local/bin/mechrevo probe` after installation.
-
-Run `sh packaging/install-user.sh` to install or update the app in your desktop menu. Close and reopen it after an update. GTK uses Wayland or X11.
-
-**Apex:** Home, Power and System use Linux data. Available readings depend on the laptop, kernel and drivers. GPU monitoring uses sysfs and optionally NVIDIA NVML for active adapters. Selecting a Linux power profile in Performance requests an immediate system change through PowerProfiles. Controls marked Preview do not change the laptop.
-
-On KDE, Display controls brightness for a single built-in panel through PowerDevil. Refresh rate changes require `kscreen-doctor`, `timeout` and one active display. Select a rate for the current resolution and confirm within 15 seconds, or the app will attempt to restore the previous mode.
-
-Use `Ctrl+K` to search. The terminal icon next to Settings opens the session log.
+Made with the help of GPT-Astra 6.3 and DeepSeek Dlash 4.1 1214.

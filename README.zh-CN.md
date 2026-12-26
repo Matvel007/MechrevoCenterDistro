@@ -1,0 +1,32 @@
+[![English](https://img.shields.io/badge/English-25343D)](README.md)
+[![Русский](https://img.shields.io/badge/Русский-25343D)](README.ru.md)
+[![技术指南](https://img.shields.io/badge/技术指南-00796B)](TECHNICAL.md)
+[![MIT 许可证](https://img.shields.io/badge/许可证-MIT-00796B)](LICENSE)
+
+# MechrevoCenterDistro
+
+专为运行 Linux 的机械革命（MECHREVO）笔记本电脑开发的第三方控制中心。在同一个窗口中即可切换性能模式、调整风扇曲线和设置键盘灯效。
+
+开发和测试使用的是 **Mechrevo Kuangshi X 2025（机械革命旷世 X 2025）**，系统环境为 **Arch Linux · KDE Plasma · Wayland**。
+
+<p align="center">
+  <a href="assets/screenshots/zh-CN/home.png"><img src="assets/screenshots/zh-CN/home.png" width="49%" alt="主页"></a>
+  <a href="assets/screenshots/zh-CN/light.png"><img src="assets/screenshots/zh-CN/light.png" width="49%" alt="键盘灯光"></a><br>
+  <a href="assets/screenshots/zh-CN/curve.png"><img src="assets/screenshots/zh-CN/curve.png" width="49%" alt="散热 · 自定义风扇曲线"></a>
+  <a href="assets/screenshots/zh-CN/settings.png"><img src="assets/screenshots/zh-CN/settings.png" width="49%" alt="设置"></a>
+</p>
+
+## 主要功能
+
+- **硬件监控** — 查看 CPU 和 GPU 温度、内存占用、风扇转速及电池健康状况。
+- **性能管理** — 切换笔记本性能模式，分别为外接电源和电池供电设置 Linux 电源配置。
+- **散热控制** — 分别调整 CPU 和 GPU 风扇曲线，开启全速散热或恢复自动控制。
+- **显示设置** — 调节亮度和刷新率，在混合显卡与独显直连模式之间切换。
+- **键盘设置** — 自定义 RGB 背光颜色、亮度和灯效，切换 Fn 锁和 Win 键锁。
+- **快捷控制** — 开关触控板、麦克风和摄像头。关闭主窗口后，切换性能模式时仍会显示屏幕提示。
+
+按 **Ctrl+K** 搜索设置。可用功能取决于笔记本型号、驱动程序和桌面环境。
+
+---
+
+本项目在 GPT-Astra 6.3 和 DeepSeek Dlash 4.1 1214 的协助下完成。

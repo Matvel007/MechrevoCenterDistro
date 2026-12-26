@@ -3,5 +3,6 @@ members = ["crates/ui", "crates/linux", "crates/oem"]
 resolver = "2"
 
 [workspace.package]
+license = "MIT"
 version = "1.0.0"
 edition = "2021"
