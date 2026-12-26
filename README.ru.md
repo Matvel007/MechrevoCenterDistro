@@ -1,11 +1,15 @@
 <p align="center">
+  <img src="assets/mechrevo.svg" width="104" height="104" alt="Логотип MechrevoCenterDistro">
+</p>
+
+<h1 align="center">MechrevoCenterDistro</h1>
+
+<p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
   <a href="TECHNICAL.ru.md"><img src="https://img.shields.io/badge/Техническое_руководство-00796B" alt="Техническое руководство"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Лицензия-MIT-00796B" alt="Лицензия MIT"></a>
 </p>
-
-# MechrevoCenterDistro
 
 Независимый центр управления ноутбуками MECHREVO под Linux. В одном окне можно сменить режим работы, настроить кривые вентиляторов и подсветку клавиатуры.
 

@@ -1,11 +1,15 @@
 <p align="center">
+  <img src="assets/mechrevo.svg" width="104" height="104" alt="MechrevoCenterDistro 标志">
+</p>
+
+<h1 align="center">MechrevoCenterDistro</h1>
+
+<p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="TECHNICAL.zh-CN.md"><img src="https://img.shields.io/badge/技术指南-00796B" alt="技术指南"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
 </p>
-
-# MechrevoCenterDistro
 
 专为运行 Linux 的机械革命（MECHREVO）笔记本电脑开发的第三方控制中心。在同一个窗口中即可切换性能模式、调整风扇曲线和设置键盘灯效。
 
