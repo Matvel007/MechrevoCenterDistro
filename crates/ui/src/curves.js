@@ -55,6 +55,10 @@ function curveSaved(ok) {
     syncCurve();
   }
 }
+function curveApplied(key) {
+  log(t(key), key === "curveApplied" ? "INFO" : "ERROR");
+  notify(key);
+}
 function syncCurve() {
   $('[data-live="curveMode"]').innerHTML = curveMode();
   const dirty = dirtyCurve() || !!$(".curveFields.edited");
@@ -89,6 +93,10 @@ function curveAction(action) {
       pendingCurve = cloneCurve(draft);
       render();
       send("saveCurve:" + JSON.stringify(pendingCurve));
+      return;
+    case "applyCurve":
+      if ($(".curveFields.edited") && !commitLevel()) return;
+      send("applyCurve:" + JSON.stringify(draft));
       return;
     case "reset": followCurve(true); return;
     case "removeLevel":

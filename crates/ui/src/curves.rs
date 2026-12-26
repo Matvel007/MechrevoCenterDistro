@@ -1,4 +1,4 @@
-//! Local editor only. No path from a draft to the controller or power settings.
+//! Fan-curve editor and guarded controller apply path.
 use gtk::{gio, glib, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
@@ -174,6 +174,21 @@ pub(super) fn save(web: &glib::WeakRef<WebView>, json: &str) {
             .await
             .unwrap_or(false);
         callback(&web, &format!("curveSaved({ok})"));
+    });
+}
+
+pub(super) fn apply(web: &glib::WeakRef<WebView>, json: &str) {
+    let web = web.clone();
+    let json = json.to_owned();
+    glib::MainContext::default().spawn_local(async move {
+        let result = gio::spawn_blocking(move || super::oem::apply_curve(&json))
+            .await
+            .unwrap_or(Err("fanWriteFailed"));
+        let script = match result {
+            Ok(()) => "curveApplied('curveApplied')".to_owned(),
+            Err(key) => format!("curveApplied('{key}')"),
+        };
+        callback(&web, &script);
     });
 }
 

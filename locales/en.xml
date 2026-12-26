@@ -162,6 +162,8 @@
   <string id="pwmChannel">Measured PWM · channel {n}</string>
   <string id="curveLocalHint">Saving the draft does not change fan speeds.</string>
   <string id="applyCurve">Apply to controller</string>
+  <string id="curveApplied">The controller applied the curve.</string>
+  <string id="fanWriteFailed">The controller did not confirm the curve write.</string>
   <string id="drag">Drag points or use ← ↑ ↓ →</string>
   <string id="reset">Reset</string>
   <string id="boost">Fan boost</string>

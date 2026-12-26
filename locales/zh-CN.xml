@@ -162,6 +162,8 @@
   <string id="pwmChannel">实测 PWM · 通道 {n}</string>
   <string id="curveLocalHint">保存草稿不会更改风扇转速。</string>
   <string id="applyCurve">应用到控制器</string>
+  <string id="curveApplied">控制器已应用曲线。</string>
+  <string id="fanWriteFailed">控制器未确认曲线写入。</string>
   <string id="drag">拖动节点或按 ← ↑ ↓ →</string>
   <string id="reset">重置</string>
   <string id="boost">风扇全速</string>

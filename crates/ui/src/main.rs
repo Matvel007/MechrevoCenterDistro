@@ -187,6 +187,8 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
             _ => {
                 if let Some(json) = message.strip_prefix("saveCurve:") {
                     curves::save(&web, json);
+                } else if let Some(json) = message.strip_prefix("applyCurve:") {
+                    curves::apply(&web, json);
                 } else if let Some(request) = message.strip_prefix("desktop:") {
                     desktop_state.request(&w, web.clone(), request);
                 } else if let Some(request) = message.strip_prefix("rate:") {

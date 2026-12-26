@@ -22,6 +22,12 @@ fn request(command: &str) -> Result<String, &'static str> {
     match reply.strip_suffix('\n') {
         Some("ERR unverified") => Err("oemUnverified"),
         Some("ERR unavailable") => Err("oemReadFailed"),
+        Some("ERR fanWriteUnverified") => Err("fanWriteUnverified"),
+        Some("ERR fanCurveInvalid") => Err("fanCurveInvalid"),
+        Some("ERR fanCurveVersion") => Err("fanCurveVersion"),
+        Some("ERR fanCurveNeeds16Levels") => Err("fanCurveNeeds16Levels"),
+        Some("ERR fanCurveRange") => Err("fanCurveRange"),
+        Some("ERR fanWriteFailed") => Err("fanWriteFailed"),
         Some(s) if s.starts_with("OK ") => Ok(s[3..].to_owned()),
         _ => Err("oemModeFailed"),
     }
@@ -81,4 +87,17 @@ pub fn pwm(mode: &str) -> Option<std::collections::BTreeMap<u8, f64>> {
 
 pub fn fan_status() -> Option<String> {
     request("FAN_CAPS").ok()
+}
+
+pub fn apply_curve(json: &str) -> Result<(), &'static str> {
+    let reply = request(&format!("FAN_APPLY {json}"))?;
+    match reply.as_str() {
+        "applied" => Ok(()),
+        "fanWriteUnverified" => Err("fanWriteUnverified"),
+        "fanCurveInvalid" => Err("fanCurveInvalid"),
+        "fanCurveVersion" => Err("fanCurveVersion"),
+        "fanCurveNeeds16Levels" => Err("fanCurveNeeds16Levels"),
+        "fanCurveRange" => Err("fanCurveRange"),
+        _ => Err("fanWriteFailed"),
+    }
 }
