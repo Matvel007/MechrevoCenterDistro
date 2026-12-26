@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Diagnostic transport only. No raw address interface, EC writes or autoload.
+// INOU transport. Read-only by default; guarded FAN_V3 writer is opt-in.
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/ioport.h>
@@ -28,7 +28,12 @@ enum {
 struct inou {
 	struct mutex lock;
 	struct resource *mem;
+	u8 staged[0x60];
 };
+
+static bool allow_write;
+module_param(allow_write, bool, 0600);
+MODULE_PARM_DESC(allow_write, "Enable guarded FAN_V3 table writes");
 
 static int read_locked(struct device *dev, u16 offset)
 {
@@ -48,6 +53,24 @@ static int read_locked(struct device *dev, u16 offset)
 	if (ACPI_FAILURE(status) || value > U8_MAX)
 		return -EIO;
 	return value;
+}
+
+static int write_locked(struct device *dev, u16 offset, u8 value)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	union acpi_object args[2] = {
+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = offset } },
+		{ .integer = { .type = ACPI_TYPE_INTEGER, .value = value } },
+	};
+	struct acpi_object_list list = { .count = ARRAY_SIZE(args), .pointer = args };
+
+	if (!allow_write || offset >= resource_size(ec->mem))
+		return -EPERM;
+	lockdep_assert_held(&ec->lock);
+	if (ACPI_FAILURE(acpi_evaluate_object(ACPI_HANDLE(dev), "ECRW", &list, NULL)))
+		return -EIO;
+	usleep_range(6000, 12000);
+	return 0;
 }
 
 static ssize_t read_byte(struct device *dev, u16 offset, char *buf)
@@ -110,13 +133,135 @@ static ssize_t tach_sample_show(struct device *dev,
 }
 static DEVICE_ATTR_ADMIN_RO(tach_sample);
 
+static ssize_t fan_staged_read(struct file *file, struct kobject *kobj,
+			       const struct bin_attribute *attr, char *buffer,
+			       loff_t offset, size_t count)
+{
+	struct device *dev = kobj_to_dev(kobj);
+	struct inou *ec = dev_get_drvdata(dev);
+
+	if (offset < 0 || offset >= sizeof(ec->staged))
+		return 0;
+	count = min_t(size_t, count, sizeof(ec->staged) - offset);
+	mutex_lock(&ec->lock);
+	memcpy(buffer, ec->staged + offset, count);
+	mutex_unlock(&ec->lock);
+	return count;
+}
+
+static ssize_t fan_staged_write(struct file *file, struct kobject *kobj,
+				const struct bin_attribute *attr, char *buffer,
+				loff_t offset, size_t count)
+{
+	struct device *dev = kobj_to_dev(kobj);
+	struct inou *ec = dev_get_drvdata(dev);
+
+	if (!allow_write || offset < 0 || offset + count > sizeof(ec->staged))
+		return -EPERM;
+	mutex_lock(&ec->lock);
+	memcpy(ec->staged + offset, buffer, count);
+	mutex_unlock(&ec->lock);
+	return count;
+}
+
+static int fan_table_read_locked(struct device *dev, u8 *table)
+{
+	unsigned int i;
+	int value;
+
+	for (i = 0; i < 0x60; i++) {
+		value = read_locked(dev, 0x0f00 + i);
+		if (value < 0)
+			return value;
+		table[i] = value;
+	}
+	return 0;
+}
+
+static int fan_table_write_locked(struct device *dev, const u8 *table)
+{
+	unsigned int i;
+	int ret;
+
+	for (i = 0; i < 0x60; i++) {
+		ret = write_locked(dev, 0x0f00 + i, table[i]);
+		if (ret)
+			return ret;
+		ret = read_locked(dev, 0x0f00 + i);
+		if (ret < 0 || ret != table[i])
+			return ret < 0 ? ret : -EIO;
+	}
+	return 0;
+}
+
+static ssize_t fan_apply_store(struct device *dev, struct device_attribute *attr,
+			       const char *buffer, size_t count)
+{
+	struct inou *ec = dev_get_drvdata(dev);
+	u8 previous[0x60];
+	int ctrl, split, ret;
+
+	if (!allow_write || count < 1 || buffer[0] != '1')
+		return -EPERM;
+	mutex_lock(&ec->lock);
+	ret = fan_table_read_locked(dev, previous);
+	if (ret)
+		goto out;
+	ctrl = read_locked(dev, FAN_CTRL);
+	split = read_locked(dev, SPLIT);
+	if (ctrl < 0 || split < 0) {
+		ret = -EIO;
+		goto out;
+	}
+	ret = fan_table_write_locked(dev, ec->staged);
+	if (ret)
+		goto rollback;
+	ret = write_locked(dev, SPLIT, split | BIT(7));
+	if (ret)
+		goto rollback;
+	ret = write_locked(dev, ENABLE, read_locked(dev, ENABLE) | BIT(2));
+	if (ret)
+		goto rollback;
+	goto out;
+rollback:
+	fan_table_write_locked(dev, previous);
+	write_locked(dev, FAN_CTRL, ctrl);
+	write_locked(dev, SPLIT, split);
+out:
+	mutex_unlock(&ec->lock);
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR(fan_apply, 0200, NULL, fan_apply_store);
+static struct bin_attribute fan_staged_attr = {
+	.attr = { .name = "fan_staged", .mode = 0600 },
+	.size = 0x60,
+	.read = fan_staged_read,
+	.write = fan_staged_write,
+};
+
 static struct attribute *inou_attrs[] = {
 	&dev_attr_mode_byte.attr, &dev_attr_pwm1_raw.attr, &dev_attr_pwm2_raw.attr,
 	&dev_attr_gpu_temp.attr, &dev_attr_fan_ctrl.attr, &dev_attr_fan_split.attr,
 	&dev_attr_fan_enable.attr, &dev_attr_fan_version.attr,
 	&dev_attr_tach_sample.attr, NULL,
 };
-ATTRIBUTE_GROUPS(inou);
+static const struct attribute_group inou_group = {
+	.attrs = inou_attrs,
+};
+static struct attribute *inou_write_attrs[] = {
+	&dev_attr_fan_apply.attr, NULL,
+};
+static const struct bin_attribute *inou_bin_attrs[] = {
+	&fan_staged_attr, NULL,
+};
+static const struct attribute_group inou_write_group = {
+	.attrs = inou_write_attrs,
+	.bin_attrs = inou_bin_attrs,
+};
+static const struct attribute_group *inou_groups[] = {
+	&inou_group, &inou_write_group, NULL,
+};
 
 static void release_mem(void *data)
 {
