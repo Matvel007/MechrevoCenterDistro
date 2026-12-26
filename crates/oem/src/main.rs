@@ -28,6 +28,9 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
             Err(_) => "ERR unavailable".into(),
         },
         "FAN_CAPS" => match ec.fan_status() {
+            Some(status) if ec.fan_writer_available() => {
+                format!("OK {status} write=enabled reason=verifiedTransport")
+            }
             Some(status) => format!("OK {status} write=disabled reason=fanWriteUnverified"),
             None => "ERR unavailable".into(),
         },

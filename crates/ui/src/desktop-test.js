@@ -98,7 +98,7 @@
   go("auto");
   measure({...originalData, fan_controls:[{label:"pwm4",mode:"fanManual"}]});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanManual"))) return "manual fan state";
-  measure({...originalData, fan_controls:[]});
+  measure({...originalData, fan_controls:[], fanStatus:null});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanControlUnknown"))) return "stale fan state";
   go("home");
   $('[data-action="cool"]').click();

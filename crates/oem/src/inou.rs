@@ -230,8 +230,8 @@ impl<'a> Controller<'a> {
         let dir = device_dir(self.root).ok_or_else(|| io::Error::other("INOU unavailable"))?;
         let driver = dir.join("driver").canonicalize()?;
         if driver != self.root.join("sys/bus/platform/drivers/mechrevo-inou")
-            || !dir.join("fan_staged").is_file()
-            || !dir.join("fan_apply").is_file()
+            || dir.join("fan_staged").symlink_metadata().is_err()
+            || dir.join("fan_apply").symlink_metadata().is_err()
         {
             return Err(io::Error::other("guarded writer unavailable"));
         }
@@ -255,8 +255,8 @@ impl<'a> Controller<'a> {
         dir.join("driver")
             .canonicalize()
             .is_ok_and(|driver| driver == self.root.join("sys/bus/platform/drivers/mechrevo-inou"))
-            && dir.join("fan_staged").is_file()
-            && dir.join("fan_apply").is_file()
+            && dir.join("fan_staged").symlink_metadata().is_ok()
+            && dir.join("fan_apply").symlink_metadata().is_ok()
     }
 
     fn read_at(&self, address: u64) -> io::Result<&'static str> {

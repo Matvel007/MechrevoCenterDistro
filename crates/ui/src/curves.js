@@ -62,6 +62,8 @@ function curveApplied(key) {
 function syncCurve() {
   $('[data-live="curveMode"]').innerHTML = curveMode();
   const dirty = dirtyCurve() || !!$(".curveFields.edited");
+  const apply = $('[data-action="applyCurve"]');
+  if (apply) apply.disabled = !data?.fanStatus?.includes("write=enabled") || !!pendingCurve;
   for (const action of ["saveCurve", "reset", "openCurve"]) {
     $(`[data-action="${action}"]`).disabled = !!pendingCurve || (action === "openCurve" ? dirty : !dirty);
   }
@@ -150,7 +152,8 @@ function levelEditor() {
 }
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
-  const apply = `<button data-action="applyCurve" class="primary" disabled>${t("applyCurve")}</button>`;
+  const canApply = data?.fanStatus?.includes("write=enabled");
+  const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("applyCurve")}</button>`;
   return `<div class="grid editor">${panel(
     line(h("curveTitle"),`<div class="segments">${tabs}</div>${apply}`) +
     line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
