@@ -1,0 +1,63 @@
+#!/bin/sh
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+trap 'echo INOU-FAIL; poweroff -f' EXIT
+mount -t proc none /proc
+mount -t sysfs none /sys
+# Keep QEMU's boot DSDT. Present the same synthetic SSDT as a standalone
+# DSDT only to the userspace parser; the kernel runs the original SSDT.
+mount -o bind /fixture.aml /sys/firmware/acpi/tables/DSDT
+insmod /wmi.ko
+set -- /sys/bus/platform/devices/INOU0000:*
+test "$#" = 1
+d=$1
+test -d "$d"
+test ! -L "$d/driver"
+insmod /holder.ko
+insmod /mechrevo_inou.ko
+grep test-holder /proc/iomem
+test ! -L "$d/driver"
+test ! -e "$d/mode_byte"
+rmmod mechrevo_inou
+rmmod holder
+echo INOU-CONFLICT-OK
+for pass in 1 2; do
+    insmod /mechrevo_inou.ko
+    test "$(readlink -f "$d/driver")" = /sys/bus/platform/drivers/mechrevo-inou
+    grep 'd3100000-d3100fff : mechrevo-inou' /proc/iomem
+    test "$(cat "$d/mode_byte")" = 16
+    test "$(cat "$d/pwm1_raw")" = 56
+    test "$(cat "$d/pwm2_raw")" = 71
+    test "$(cat "$d/fan_ctrl")" = 64
+    test "$(cat "$d/fan_split")" = 32
+    test "$(cat "$d/fan_enable")" = 3
+    if test "$pass" = 1; then
+        # A single read: cat may retry with read() after a failed splice().
+        if read -r sample <"$d/tach_sample"; then exit 1; fi
+    fi
+    test "$(cat "$d/tach_sample")" = "10 07 ea 08 0f 55"
+    status=$(/mechrevo-oem --fan-status) || {
+        cat "$d/firmware_node/hid" "$d/firmware_node/status"
+        ls -l /sys/bus/wmi/devices
+        grep -i inou /proc/iomem
+        cmp /fixture.aml /sys/firmware/acpi/tables/DSDT
+        exit 1
+    }
+    echo "$status"
+    test "$status" = "mode=performance universal=true split=false enabled=false v2_new=false v3=true v3_5=false"
+    test "$(stat -c %a "$d/gpu_temp")" = 400
+    if cat "$d/gpu_temp"; then exit 1; fi
+    if insmod /holder.ko; then exit 1; fi
+    rmmod mechrevo_inou
+    test ! -L "$d/driver"
+    test ! -e "$d/mode_byte"
+    if grep mechrevo-inou /proc/iomem; then exit 1; fi
+    insmod /holder.ko
+    rmmod holder
+    echo "INOU-CYCLE-$pass-OK"
+done
+sh /recovery.sh
+trap - EXIT
+echo INOU-PASS
+poweroff -f

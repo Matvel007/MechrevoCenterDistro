@@ -1,6 +1,10 @@
 //! INOU v1 only. A matching ACPI HID identifies a transport, not its register map.
 use crate::aml::{self, Layout};
-use std::{fs, io, os::unix::fs::FileExt, path::Path};
+use std::{
+    fs, io,
+    os::unix::fs::FileExt,
+    path::{Path, PathBuf},
+};
 
 // SYSPOWER encoding from INOU readback. The firmware's PMSC method
 // distinguishes TBME/UFME. Unknown encodings must never be overwritten.
@@ -37,7 +41,7 @@ fn resource(map: &str, device: &str, layout: &Layout, offset: u64) -> Option<u64
     address
 }
 
-fn locate(root: &Path, layout: &Layout, offset: u64) -> Option<u64> {
+fn device_dir(root: &Path) -> Option<PathBuf> {
     let mut device = None;
     for entry in fs::read_dir(root.join("sys/bus/platform/devices")).ok()? {
         let entry = entry.ok()?;
@@ -50,13 +54,11 @@ fn locate(root: &Path, layout: &Layout, offset: u64) -> Option<u64> {
         if device.is_some()
             || field("hid")?.trim() != "INOU0000"
             || field("status")?.trim().parse::<u32>().ok()? & 0xb != 0xb
-            || dir.join("driver").try_exists().ok()?
         {
             return None;
         }
-        device = Some(name);
+        device = Some(dir);
     }
-    let name = device?;
     for entry in fs::read_dir(root.join("sys/bus/wmi/devices")).ok()? {
         let entry = entry.ok()?;
         if entry.file_name().to_str()?.starts_with("ABBC0F6F-")
@@ -65,9 +67,18 @@ fn locate(root: &Path, layout: &Layout, offset: u64) -> Option<u64> {
             return None;
         }
     }
+    device
+}
+
+fn locate(root: &Path, layout: &Layout, offset: u64) -> Option<u64> {
+    let dir = device_dir(root)?;
+    if !matches!(dir.join("driver").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    {
+        return None;
+    }
     resource(
         &fs::read_to_string(root.join("proc/iomem")).ok()?,
-        &name,
+        dir.file_name()?.to_str()?,
         layout,
         offset,
     )
@@ -93,19 +104,93 @@ impl<'a> Controller<'a> {
     }
 
     pub fn read(&self) -> io::Result<&'static str> {
-        let address = self.address()?;
-        self.read_at(address)
+        Self::decode_mode(
+            self.byte(self.layout.offset)
+                .ok_or_else(|| io::Error::other("mode unavailable"))?,
+        )
+    }
+
+    fn byte(&self, offset: u64) -> Option<u8> {
+        let dir = device_dir(self.root)?;
+        let driver = dir.join("driver");
+        match driver.symlink_metadata() {
+            Ok(_) => {
+                let expected = self.root.join("sys/bus/platform/drivers/mechrevo-inou");
+                if driver.canonicalize().ok()? != expected || self.layout.offset != 0x751 {
+                    return None;
+                }
+                // Require the exclusive reservation to cover the same region as AML.
+                let map = fs::read_to_string(self.root.join("proc/iomem")).ok()?;
+                let mut regions = map
+                    .lines()
+                    .filter_map(|line| line.trim().strip_suffix(" : mechrevo-inou"));
+                let (start, end) = regions.next()?.split_once('-')?;
+                if regions.next().is_some()
+                    || u64::from_str_radix(start, 16).ok()? != self.layout.base
+                    || self.layout.base.checked_add(offset)? > u64::from_str_radix(end, 16).ok()?
+                {
+                    return None;
+                }
+                let attr = match offset {
+                    0x751 => "mode_byte",
+                    0x75b => "pwm1_raw",
+                    0x75c => "pwm2_raw",
+                    0x44f => "gpu_temp",
+                    0x782 => "fan_version",
+                    0x78e => "fan_ctrl",
+                    0x7c5 => "fan_split",
+                    0x7c6 => "fan_enable",
+                    _ => return None,
+                };
+                fs::read_to_string(dir.join(attr)).ok()?.trim().parse().ok()
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                let address = locate(self.root, &self.layout, offset)?;
+                let mut value = [0];
+                fs::File::open(self.root.join("dev/mem"))
+                    .ok()?
+                    .read_exact_at(&mut value, address)
+                    .ok()?;
+                Some(value[0])
+            }
+            Err(_) => None,
+        }
+    }
+
+    // These are protocol flags, not proof of channel assignments or write support.
+    pub fn fan_status(&self) -> Option<String> {
+        if !self.layout.fan_flags {
+            return None;
+        }
+        let sample = || {
+            let mut bytes = std::collections::BTreeMap::new();
+            let mut bit = |(offset, shift): (u64, u64)| {
+                let byte = (*bytes.entry(offset).or_insert_with(|| self.byte(offset)))?;
+                (byte < 0xfe).then_some(byte & (1 << shift) != 0)
+            };
+            let [universal, split, enabled] = aml::FAN_FLAGS.map(&mut bit);
+            let versions = self.layout.fan_versions.then(|| aml::FAN_VERSIONS.map(bit));
+            Some(([universal?, split?, enabled?], versions))
+        };
+        let mode = self.read().ok()?;
+        let flags = sample()?;
+        if flags != sample()? || self.read().ok()? != mode {
+            return None;
+        }
+        let ([universal, split, enabled], versions) = flags;
+        let hints = match versions {
+            Some([Some(v2), Some(v3), Some(v35)]) => format!(" v2_new={v2} v3={v3} v3_5={v35}"),
+            _ => String::new(),
+        };
+        Some(format!(
+            "mode={mode} universal={universal} split={split} enabled={enabled}{hints}"
+        ))
     }
 
     // Platform sensor, not a PCI adapter reading. VGAT is in whole °C.
     pub fn gpu_temperature(&self) -> Option<u8> {
-        let address = locate(self.root, &self.layout, self.layout.gpu_temp?)?;
-        let mut value = [0];
-        fs::File::open(self.root.join("dev/mem"))
-            .ok()?
-            .read_exact_at(&mut value, address)
-            .ok()?;
-        (1..=150).contains(&value[0]).then_some(value[0])
+        self.byte(self.layout.gpu_temp?)
+            .filter(|v| (1..=150).contains(v))
     }
 
     // Raw channel IDs are not CPU/GPU assignments. Values use the kernel
@@ -113,14 +198,9 @@ impl<'a> Controller<'a> {
     pub fn cooling(&self) -> io::Result<String> {
         let mode = self.read()?;
         let mut reply = mode.to_owned();
-        let file = fs::File::open(self.root.join("dev/mem"))?;
         for &(id, offset) in &self.layout.pwm {
-            let Some(address) = locate(self.root, &self.layout, offset) else {
-                continue;
-            };
-            let mut value = [0];
-            if file.read_exact_at(&mut value, address).is_ok() && value[0] <= 200 {
-                reply.push_str(&format!(" {id}:{}", value[0]));
+            if let Some(value) = self.byte(offset).filter(|v| *v <= 200) {
+                reply.push_str(&format!(" {id}:{value}"));
             }
         }
         if self.read()? != mode {
@@ -129,19 +209,37 @@ impl<'a> Controller<'a> {
         Ok(reply)
     }
 
+    pub fn fan_table(&self) -> Option<Vec<u8>> {
+        let dir = device_dir(self.root)?;
+        let driver = dir.join("driver");
+        if driver.symlink_metadata().is_ok() {
+            return None;
+        }
+        let mut table = Vec::with_capacity(0x60);
+        for offset in 0x0f00..0x0f60 {
+            table.push(self.byte(offset)?);
+        }
+        Some(table)
+    }
+
     fn read_at(&self, address: u64) -> io::Result<&'static str> {
         let file = fs::File::open(self.root.join("dev/mem"))?;
         let mut byte = [0];
         file.read_exact_at(&mut byte, address)?;
+        Self::decode_mode(byte[0])
+    }
+
+    fn decode_mode(byte: u8) -> io::Result<&'static str> {
         MODES
             .iter()
-            .find(|(_, value)| *value == byte[0])
+            .find(|(_, value)| *value == byte)
             .map(|m| m.0)
             .ok_or_else(|| io::Error::other("unknown mode byte"))
     }
 
     pub fn choices(&self) -> &[&'static str] {
         if self.layout.writable.is_empty()
+            || self.address().is_err()
             || fs::OpenOptions::new()
                 .write(true)
                 .open(self.root.join("dev/mem"))
@@ -184,6 +282,8 @@ mod tests {
     fn resource_must_be_named_unique_bounded_and_unclaimed() {
         let id = "INOU0000:42";
         let layout = Layout {
+            fan_flags: false,
+            fan_versions: false,
             gpu_temp: None,
             pwm: vec![],
             base: 0x9000,
@@ -208,6 +308,70 @@ mod tests {
     }
 
     #[test]
+    fn driver_reads_only_named_attributes_and_never_falls_back_on_failure() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("sys/bus/platform/devices/INOU0000:03");
+        let driver = root.join("sys/bus/platform/drivers/mechrevo-inou");
+        fs::create_dir_all(&driver).unwrap();
+        fs::create_dir_all(dir.join("firmware_node")).unwrap();
+        fs::write(dir.join("firmware_node/hid"), "INOU0000").unwrap();
+        fs::write(dir.join("firmware_node/status"), "15").unwrap();
+        std::os::unix::fs::symlink(&driver, dir.join("driver")).unwrap();
+        for path in ["sys/bus/wmi/devices", "dev", "proc"] {
+            fs::create_dir_all(root.join(path)).unwrap();
+        }
+        fs::write(root.join("dev/mem"), vec![0; 0x4000]).unwrap();
+        let map = root.join("proc/iomem");
+        fs::write(&map, "3000-3fff : INOU0000:03\n  3000-3fff : mechrevo-inou").unwrap();
+        let ec = Controller {
+            root,
+            layout: Layout {
+                base: 0x3000,
+                offset: 0x751,
+                pwm: vec![(1, 0x75b), (2, 0x75c)],
+                gpu_temp: Some(0x44f),
+                fan_flags: true,
+                fan_versions: true,
+                writable: vec!["performance"],
+            },
+        };
+        for (attr, value) in [
+            ("mode_byte", "16"),
+            ("pwm1_raw", "56"),
+            ("pwm2_raw", "57"),
+            ("gpu_temp", "49"),
+            ("fan_ctrl", "64"),
+            ("fan_split", "0"),
+            ("fan_enable", "0"),
+        ] {
+            fs::write(dir.join(attr), value).unwrap();
+        }
+        assert_eq!(ec.cooling().unwrap(), "performance 1:56 2:57");
+        assert_eq!(ec.gpu_temperature(), Some(49));
+        assert_eq!(
+            ec.fan_status().unwrap(),
+            "mode=performance universal=true split=false enabled=false"
+        );
+        assert!(ec.choices().is_empty());
+        fs::write(dir.join("fan_version"), "9").unwrap();
+        fs::write(dir.join("fan_ctrl"), "66").unwrap();
+        assert!(ec
+            .fan_status()
+            .unwrap()
+            .ends_with(" v2_new=true v3=true v3_5=true"));
+        fs::write(dir.join("fan_version"), "255").unwrap();
+        assert!(!ec.fan_status().unwrap().contains("v2_new"));
+        assert!(ec.apply("performance").is_err());
+        fs::write(dir.join("pwm1_raw"), "256").unwrap();
+        assert_eq!(ec.cooling().unwrap(), "performance 2:57");
+        fs::remove_file(dir.join("fan_ctrl")).unwrap();
+        assert!(ec.fan_status().is_none());
+        fs::write(&map, "3000-3fff : INOU0000:03").unwrap();
+        assert!(ec.read().is_err());
+    }
+
+    #[test]
     fn write_requires_known_byte_permission_and_unbound_device() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
@@ -223,6 +387,8 @@ mod tests {
         let mut ec = Controller {
             root,
             layout: Layout {
+                fan_flags: false,
+                fan_versions: false,
                 gpu_temp: Some(0x410),
                 pwm: vec![(1, 0x457), (2, 0x458)],
                 base: 0x3000,
@@ -258,5 +424,20 @@ mod tests {
         assert_eq!(ec.cooling().unwrap(), "balanced 1:56");
         ec.apply("performance").unwrap();
         assert_eq!(ec.read().unwrap(), "performance");
+        file.write_all_at(&[0x40], 0x378e).unwrap();
+        file.write_all_at(&[0x20, 0x03], 0x37c5).unwrap();
+        assert!(ec.fan_status().is_none());
+        ec.layout.fan_flags = true;
+        assert_eq!(
+            ec.fan_status().unwrap(),
+            "mode=performance universal=true split=false enabled=false"
+        );
+        file.write_all_at(&[0xa0, 0x07], 0x37c5).unwrap();
+        assert_eq!(
+            ec.fan_status().unwrap(),
+            "mode=performance universal=true split=true enabled=true"
+        );
+        file.write_all_at(&[0xff], 0x378e).unwrap();
+        assert!(ec.fan_status().is_none());
     }
 }

@@ -78,3 +78,7 @@ pub fn pwm(mode: &str) -> Option<std::collections::BTreeMap<u8, f64>> {
     }
     Some(channels)
 }
+
+pub fn fan_status() -> Option<String> {
+    request("FAN_CAPS").ok()
+}

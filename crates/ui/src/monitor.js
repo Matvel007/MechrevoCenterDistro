@@ -317,9 +317,12 @@ const regions = {
   fanRows,
   lightingZones,
   fanControl: () => data?.fan_controls?.length
-    ? data.fan_controls.map(({label,mode}) =>
+    ? (data.fanStatus ? `<p>${t("fanControllerDetected")}</p><p>${t("fanWriteUnverified")}</p>` : "") +
+      data.fan_controls.map(({label,mode}) =>
         line(text(label), `<strong>${t(mode)}</strong>`, "row")).join("")
-    : `<p>${t("fanControlUnknown")}</p>`,
+    : data?.fanStatus
+      ? `<p>${t("fanControllerDetected")}</p><p>${t("fanWriteUnverified")}</p>`
+      : `<p>${t("fanControlUnknown")}</p>`,
   currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
     line(`<span>${t("pwmChannel", id)}</span>`, `<strong class="accent">${percent(value)}</strong>`)).join(""),
   pwmRows: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>

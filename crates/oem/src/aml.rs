@@ -8,6 +8,8 @@ pub struct Layout {
     pub offset: u64,
     pub pwm: Vec<(u8, u64)>,
     pub gpu_temp: Option<u64>,
+    pub fan_flags: bool,
+    pub fan_versions: bool,
     pub writable: Vec<&'static str>,
 }
 
@@ -64,6 +66,8 @@ fn package(mut bytes: &[u8]) -> Option<&[u8]> {
 }
 
 struct ModeFields {
+    fan_flags: bool,
+    fan_versions: bool,
     offset: u64,
     pwm: Vec<(u8, u64)>,
     gpu_temp: Option<u64>,
@@ -76,6 +80,8 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
     let mut fans = Vec::new();
     let mut gpu_temp = None;
     let mut seen_gpu = false;
+    let mut flags_free = true;
+    let mut versions_free = true;
     while !fields.is_empty() {
         let name = match fields[0] {
             0 => take(&mut fields, 1)?,
@@ -86,6 +92,11 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
         let end = bit.checked_add(width)?;
         if width == 0 || end > size.checked_mul(8)? {
             return None;
+        }
+        if name != [0] {
+            let overlaps = |&(addr, shift): &(u64, u64)| (bit..end).contains(&(addr * 8 + shift));
+            flags_free &= !FAN_FLAGS.iter().any(overlaps);
+            versions_free &= !FAN_VERSIONS.iter().any(overlaps);
         }
         // Linux uniwill-acpi.c: EC_ADDR_PWM_1/2. Recognize each channel
         // separately by its fan field in the corresponding INOU register map.
@@ -123,12 +134,21 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
                 .iter()
                 .any(|&(first, last)| (first..=last).contains(&addr))
     });
+    let fan_flags = flags_free && size > 0x7c6 && fans == [(1, 0x75b), (2, 0x75c)];
     Some(ModeFields {
+        fan_flags,
+        fan_versions: fan_flags && versions_free,
         offset: byte,
         pwm: fans,
         gpu_temp,
     })
 }
+
+// uniwill-acpi.c: UNIVERSAL_FAN_CTRL, SPLIT_TABLES, ENABLE_UNIVERSAL_FAN_CTRL.
+// Adjacent bits in these bytes can belong to unrelated ACPI controls.
+pub const FAN_FLAGS: [(u64, u64); 3] = [(0x78e, 6), (0x7c5, 7), (0x7c6, 2)];
+// uniwill-acpi.c: FAN_V2_NEW, FAN_V3, FAN3P5. Independent hints, not an enum.
+pub const FAN_VERSIONS: [(u64, u64); 3] = [(0x782, 0), (0x782, 3), (0x78e, 1)];
 
 // Require the byte accessors to use the same physical base as the field.
 fn accessor(device: &[u8], base: u64, write: bool) -> bool {
@@ -213,6 +233,8 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
     let size = integer(&mut region)?;
     let field = package(region.strip_prefix(b"\x5b\x80ECMG\x00ECMAECMS\x5b\x81")?)?;
     let ModeFields {
+        fan_flags,
+        fan_versions,
         offset,
         pwm,
         gpu_temp,
@@ -226,6 +248,8 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
         vec![]
     };
     Some(Layout {
+        fan_flags,
+        fan_versions,
         base,
         offset,
         pwm,
@@ -284,6 +308,43 @@ mod tests {
                 .writable
                 .is_empty());
         }
+    }
+
+    #[test]
+    fn fan_flags_require_matching_channels_and_unclaimed_bits() {
+        let mut fields = Vec::new();
+        let mut cursor = 0;
+        let mut add = |bit: usize, name: &[u8], width: u8| {
+            let skip = bit - cursor;
+            fields.push(0);
+            if skip < 64 {
+                fields.push(skip as u8);
+            } else {
+                fields.extend([
+                    0x80 | (skip & 15) as u8,
+                    (skip >> 4) as u8,
+                    (skip >> 12) as u8,
+                ]);
+            }
+            fields.extend(name);
+            fields.push(width);
+            cursor = bit + width as usize;
+        };
+        add(0x460 * 8, b"FFAN", 4);
+        add(0x468 * 8, b"SDAN", 4);
+        add(0x751 * 8 + 4, b"TBME", 1);
+        add(0x751 * 8 + 7, b"UFME", 1);
+        add(0x782 * 8, b"TEST", 1);
+        add(0x7c5 * 8 + 5, b"WHMS", 1);
+        add(0x7c6 * 8, b"WMS0", 2);
+        assert!(mode_offset(&fields, 0x1000).unwrap().fan_flags);
+        assert!(!mode_offset(&fields, 0x1000).unwrap().fan_versions);
+        let mut missing = fields.clone();
+        let i = missing.windows(4).position(|n| n == b"SDAN").unwrap();
+        missing[i] = b'X';
+        assert!(!mode_offset(&missing, 0x1000).unwrap().fan_flags);
+        *fields.last_mut().unwrap() = 3;
+        assert!(!mode_offset(&fields, 0x1000).unwrap().fan_flags);
     }
 
     #[test]

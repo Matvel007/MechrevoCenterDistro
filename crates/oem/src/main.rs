@@ -1,4 +1,5 @@
 mod aml;
+mod fan;
 mod inou;
 
 use inou::Controller;
@@ -26,6 +27,17 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
             Ok(snapshot) => format!("OK {snapshot}"),
             Err(_) => "ERR unavailable".into(),
         },
+        "FAN_CAPS" => match ec.fan_status() {
+            Some(status) => format!("OK {status} write=disabled reason=fanWriteUnverified"),
+            None => "ERR unavailable".into(),
+        },
+        "FAN_TABLE" => match ec.fan_table() {
+            Some(table) => format!(
+                "OK {}",
+                table.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            ),
+            None => "ERR unavailable".into(),
+        },
         "GET" => match ec.read() {
             Ok(mode) => format!("OK {mode}"),
             Err(_) => "ERR unavailable".into(),
@@ -34,6 +46,15 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
             Ok(mode) => format!("OK {mode} {}", ec.choices().join(" ")),
             Err(_) => "ERR unavailable".into(),
         },
+        _ if request.starts_with("FAN_APPLY ") => {
+            match request
+                .strip_prefix("FAN_APPLY ")
+                .and_then(|json| fan::validate(json).err())
+            {
+                Some(reason) => format!("ERR {reason}"),
+                None => "ERR fanWriteUnverified".into(),
+            }
+        }
         _ => match request.strip_prefix("APPLY ") {
             Some(mode) if ec.apply(mode).is_ok() => format!("OK {mode}"),
             _ => "ERR failed".into(),
@@ -46,7 +67,7 @@ fn serve(mut stream: UnixStream, controller: Option<&Controller>) -> io::Result<
     stream.set_read_timeout(timeout)?;
     stream.set_write_timeout(timeout)?;
     let mut line = String::new();
-    BufReader::new((&stream).take(64)).read_line(&mut line)?;
+    BufReader::new((&stream).take(16 * 1024)).read_line(&mut line)?;
     if let Some(request) = line.strip_suffix('\n') {
         writeln!(stream, "{}", answer(controller, request))?;
     }
@@ -55,6 +76,17 @@ fn serve(mut stream: UnixStream, controller: Option<&Controller>) -> io::Result<
 
 fn main() -> io::Result<()> {
     let controller = Controller::detect(Path::new("/"));
+    if std::env::args_os().nth(1).is_some() {
+        if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--fan-status")) {
+            return Err(io::Error::other("unknown command"));
+        }
+        let status = controller
+            .as_ref()
+            .and_then(Controller::fan_status)
+            .ok_or_else(|| io::Error::other("fan status unavailable"))?;
+        println!("{status}");
+        return Ok(());
+    }
     let socket = Path::new("/run/mechrevo/oem.sock");
     if socket.try_exists()? {
         fs::remove_file(socket)?;

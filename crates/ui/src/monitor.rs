@@ -53,6 +53,7 @@ impl Reader {
                     }
                     Err(key) => data["oemError"] = serde_json::json!(key),
                 }
+                data["fanStatus"] = serde_json::json!(super::oem::fan_status());
                 data["hz"] = serde_json::json!(hz);
                 data["panel"] = super::brightness::snapshot();
                 (sampler, data)

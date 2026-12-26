@@ -582,6 +582,7 @@ dependencies = [
  "gtk",
  "gtk-layer-shell",
  "roxmltree",
+ "serde",
  "serde_json",
  "tempfile",
 ]

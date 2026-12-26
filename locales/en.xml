@@ -123,6 +123,12 @@
   <string id="curve">Custom curve</string>
   <string id="autoTitle">Automatic cooling</string>
   <string id="fanControlUnknown">The driver does not report the active fan control mode.</string>
+  <string id="fanControllerDetected">The fan controller is detected. The firmware automatic mode is active.</string>
+  <string id="fanWriteUnverified">Curve writing is disabled: the controller table format is unverified.</string>
+  <string id="fanCurveNeeds16Levels">The controller check requires all 16 CPU and GPU levels.</string>
+  <string id="fanCurveRange">A curve value is outside the verified range.</string>
+  <string id="fanCurveInvalid">The curve could not be read for the controller.</string>
+  <string id="fanCurveVersion">This curve version is not supported by the controller.</string>
   <string id="fanManual">Manual</string>
   <string id="fanUnregulated">Unregulated</string>
   <string id="loadScale">Scale 0–{n}%</string>

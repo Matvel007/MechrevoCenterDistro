@@ -123,6 +123,12 @@
   <string id="curve">自定义曲线</string>
   <string id="autoTitle">自动散热</string>
   <string id="fanControlUnknown">驱动程序未报告当前风扇控制模式。</string>
+  <string id="fanControllerDetected">已检测到风扇控制器。当前使用固件自动模式。</string>
+  <string id="fanWriteUnverified">已禁用曲线写入：控制器表格格式尚未确认。</string>
+  <string id="fanCurveNeeds16Levels">控制器检查需要 CPU 和 GPU 的全部 16 个级别。</string>
+  <string id="fanCurveRange">曲线值超出已确认的范围。</string>
+  <string id="fanCurveInvalid">无法读取用于控制器的曲线。</string>
+  <string id="fanCurveVersion">控制器不支持此曲线版本。</string>
   <string id="fanManual">手动</string>
   <string id="fanUnregulated">未调节</string>
   <string id="loadScale">范围 0–{n}%</string>
