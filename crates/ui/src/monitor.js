@@ -302,6 +302,7 @@ const regions = {
   fanRows,
   hz,
   profileName,
+  oemCards: () => oemCards(),
 };
 const live = (id, cls = "") => `<div data-live="${id}" class="${cls}">${regions[id]()}</div>`;
 function measure(next) {

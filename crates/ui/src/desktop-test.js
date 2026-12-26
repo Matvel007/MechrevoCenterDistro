@@ -94,31 +94,41 @@
   if (copied !== "github") return "github";
   go("general");
   if (!$('[data-tab="general:display"]')) return "general display";
+  $('[data-tab="general:additional"]').click();
+  if (!$('[data-toggle="advancedBios"]')?.disabled || !main.textContent.includes(t("biosPending")) ||
+      main.scrollWidth > main.clientWidth + 1) return "BIOS lock";
   $('[data-tab="general:quick"]').click();
   if (!main.textContent.includes(t("quickSwitch")) || !$('[data-toggle="winKeyLock"]').disabled) return "quick switch";
   go("spc");
   if (!main.textContent.includes(t("spcSettings")) || !$('[data-toggle="spcCpu"]').disabled) return "spc";
   go("mode");
-  measure({ ...originalData, profile: "balanced", profiles: ["balanced", "power-saver"] });
-  if (document.querySelectorAll("[data-profile]").length !== 2) return "available profiles";
-  $('[data-profile="power-saver"]').click();
+  changingProfile = false;
+  measure({ ...originalData, oemMode: null, oemModes: [], oemError: "oemUnverified" });
+  if ($("[data-oem]") || !main.textContent.includes(t("oemUnverified"))) return "unknown controller";
+  measure({ ...originalData, oemMode: "balanced", oemModes: [] });
+  if (!$('[data-oem="balanced"]')?.disabled || !main.textContent.includes(t("oemReadOnly"))) return "read-only OEM";
+  measure({ ...originalData, oemMode: "balanced", oemModes: ["balanced", "power-saver"] });
+  if (document.querySelectorAll("[data-oem]").length !== 2) return "available OEM modes";
+  copied = undefined;
+  $('[data-oem="power-saver"]').click();
   if (
-    copied !== "profile:power-saver" ||
-    $('[data-profile="balanced"]').getAttribute("aria-pressed") !== "true"
-  )
-    return "optimistic profile";
-  profileDone("profileChanged");
-  measure({ ...originalData, profile: "power-saver", profiles: ["balanced", "power-saver"] });
-  if ($('[data-profile="power-saver"]').getAttribute("aria-pressed") !== "true") return "profile refresh";
+    copied !== "oem:power-saver" ||
+    $('[data-oem="balanced"]').getAttribute("aria-pressed") !== "true"
+  ) return "optimistic OEM mode";
+  oemModeDone("oemModeChanged");
+  measure({ ...originalData, oemMode: "power-saver", oemModes: ["balanced", "power-saver"] });
+  if ($('[data-oem="power-saver"]').getAttribute("aria-pressed") !== "true") return "OEM refresh";
   prefs.autoProfiles = true;
   prefs.acProfile = "balanced";
   prefs.batteryProfile = "power-saver";
   manualProfile = false;
-  measure({ ...originalData, power: { ...originalData.power, online: true }, profile: "balanced",
-    profiles: ["balanced", "power-saver"] });
-  measure({ ...originalData, power: { ...originalData.power, online: false }, profile: "balanced",
-    profiles: ["balanced", "power-saver"] });
-  if (copied !== "profile:power-saver" || !changingProfile) return "automatic profile";
+  const independent = { ...originalData, profile: "balanced", profiles: ["balanced", "power-saver"],
+    oemMode: "performance", oemModes: ["performance"] };
+  measure({ ...independent, power: { ...originalData.power, online: true } });
+  copied = undefined;
+  measure({ ...independent, power: { ...originalData.power, online: false } });
+  if (copied !== "profile:power-saver" || !changingProfile ||
+      $('[data-oem="performance"]')?.getAttribute("aria-pressed") !== "true") return "independent Linux profile";
   profileDone("profileChanged");
   prefs.autoProfiles = false;
   go("display");

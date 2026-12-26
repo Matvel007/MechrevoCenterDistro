@@ -187,6 +187,7 @@ fn create_window(app: &gtk::Application) -> (gtk::ApplicationWindow, WebView) {
                 } else if let Some(request) = message.strip_prefix("rate:") {
                     rates.start(web.clone(), changing.clone(), request.into());
                 } else if message.starts_with("profile:")
+                    || message.starts_with("oem:")
                     || message.starts_with("brightness:")
                     || message.starts_with("charging:")
                 {
@@ -304,7 +305,7 @@ mod tests {
             let screenshots = std::env::var_os("CARBON_SHOTS").map(PathBuf::from);
             if let Some(dir) = screenshots {
                 fs::create_dir_all(&dir).unwrap();
-                for id in ["home", "system","caps", "power", "mode","cpu","gpu", "curve","auto","display", "light", "settings", "console","report","search","zh-light"] {
+                for id in ["home", "system","caps", "power", "mode","cpu","gpu", "curve","auto","display","additional", "light", "settings", "console","report","search","zh-light"] {
                     let script=if id=="zh-light"{"prefs.lang='zh-CN';prefs.theme='bright';go('home');true".to_string()}else{format!("go('{id}');true")};
                     run(&script).await.unwrap();
                     if id=="home"{run("$('.tile').focus();true").await.unwrap();}
@@ -345,3 +346,4 @@ mod tests {
     }
 }
 mod monitor;
+mod oem;

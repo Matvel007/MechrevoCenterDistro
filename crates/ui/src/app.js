@@ -23,6 +23,7 @@ const prefs = {
   startup: false,
   tray: false,
   alerts: false,
+  osd: true,
   autoProfiles: false,
   acProfile: "balanced",
   batteryProfile: "power-saver",
@@ -34,6 +35,7 @@ for (const [k, allowed] of Object.entries({
   startup: [true, false],
   tray: [true, false],
   alerts: [true, false],
+  osd: [true, false],
   autoProfiles: [true, false],
   acProfile: ["power-saver", "balanced", "performance"],
   batteryProfile: ["power-saver", "balanced", "performance"],
@@ -81,7 +83,8 @@ function trayLost() {
   if (page === "settings") render();
   notify("trayLost");
 }
-window.onerror = (msg, url, line) => log(`${line}: ${msg}`, "ERROR");
+window.onerror = (msg, url, line, col, error) =>
+  log(`${line}:${col}: ${msg}${error?.stack ? ` ${error.stack}` : ""}`, "ERROR");
 window.onunhandledrejection = (e) => log(String(e.reason), "ERROR");
 window.__mcdDebug = () => JSON.stringify([historyPoints.length, events.filter((e) => e.includes("  ERROR  "))]);
 const categories = ["general", "perf", "cool", "power", "light", "system"];
@@ -188,6 +191,20 @@ function profileCards() {
     }),
   );
 }
+function oemCards() {
+  const writable = data?.oemModes ?? [];
+  const choices = [...writable];
+  if (data?.oemMode && !choices.includes(data.oemMode)) choices.unshift(data.oemMode);
+  if (!choices.length) return panel(t(data ? data.oemError ?? "oemModeUnavailable" : "loading"));
+  return grid(
+    ...choices.map((id) => {
+      const key = { "power-saver": "eco", balanced: "balanced", performance: "turbo" }[id];
+      const locked = !writable.includes(id);
+      return `<button class="card" data-oem="${id}" aria-pressed="${data.oemMode === id}" ${locked || changingProfile ? "disabled" : ""}><div class="symbol">${tileIcons[{ eco: 2, balanced: 5, turbo: 0 }[key]]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(locked ? "oemReadOnly" : key + "Info")}</p></div></button>`;
+    }),
+    `<button class="card locked" disabled>${icon("lock")}<div><strong>${t("customMode")}</strong><p>${t("customModeInfo")}</p></div></button>`,
+  );
+}
 function profileDone(key) {
   changingProfile = false;
   notify(key);
@@ -195,6 +212,11 @@ function profileDone(key) {
   if (key === "profileChanged") notifyNative(key);
   send("sample");
   if (page === "mode") render();
+}
+function oemModeDone(key) {
+  changingProfile = false;
+  if (key !== "oemModeChanged") notify(key);
+  send("sample");
 }
 function home() {
   return `<div class="hero">${app.art.track}<div class="art">${app.art.laptop}</div>${live("identity", "identity")}</div>
@@ -212,7 +234,7 @@ function chart(i, mini = false) {
 }
 function performance() {
   return grid(
-    panel(h("linux") + live("profileCards") + `<p>${t("profileInfo")}</p>`),
+    panel(h("oemMode") + live("oemCards") + `<p>${t("oemModeInfo")}</p>`),
     panel(h("cpuLoad") + live("loadView")),
   );
 }
@@ -434,8 +456,8 @@ function display() {
   );
 }
 function general() {
-  const tabs = ["display", "quick"];
-  return `<nav class="subtabs">${tabs.map((tab) => `<button data-tab="general:${tab}" class="${generalTab === tab ? "active" : ""}">${t(tab)}</button>`).join("")}</nav>${generalTab === "display" ? display() : quickSwitch()}`;
+  const tabs = { display, quick: quickSwitch, additional: () => panel(lockedToggle("advancedBios", "biosPending")) };
+  return `<nav class="subtabs">${Object.keys(tabs).map((tab) => `<button data-tab="general:${tab}" class="${generalTab === tab ? "active" : ""}">${t(tab)}</button>`).join("")}</nav>${tabs[generalTab]()}`;
 }
 const palette = [
   "#f2f6fb",
@@ -499,7 +521,8 @@ function quickSwitch() {
       h("quickSwitch") +
         lockedToggle("winKeyLock") +
         lockedToggle("fnKeyLock") +
-        lockedToggle("copilotKeyLock"),
+        lockedToggle("copilotKeyLock") +
+        row("osd", `<button role="switch" aria-label="${t("osd")}" aria-checked="${!prefs.osd}" data-toggle="osd"></button>`),
     ),
     panel(
       h("spcSettings") +
@@ -538,8 +561,9 @@ const index = {
     "battery",
   ],
   general: ["general", "display", "quickSwitch"],
+  additional: ["additional", "advancedBios"],
   display: ["rate", "brightness", "internalPanel"],
-  quick: ["quickSwitch", "winKeyLock", "fnKeyLock", "copilotKeyLock"],
+  quick: ["quickSwitch", "winKeyLock", "fnKeyLock", "copilotKeyLock", "osd"],
   spc: ["spcSettings", "spcCpu", "spcGpu"],
   light: ["color", "keyboard", "effect", "effects", "breathe"],
   settings: ["lang", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
@@ -623,6 +647,10 @@ const views = {
   search,
 };
 function go(id) {
+  if (id === "additional") {
+    generalTab = id;
+    id = "general";
+  }
   if (id === "perf") id = "mode";
   if (id === "cool") id = coolMode;
   if (!views[id]) return;
@@ -731,7 +759,12 @@ document.addEventListener("click", (e) => {
     render();
     return;
   }
-  if (b.dataset.profile) {
+  if (b.dataset.oem) {
+    const id = b.dataset.oem;
+    if (changingProfile || !data?.oemModes?.includes(id) || data.oemMode === id) return;
+    changingProfile = true;
+    send("oem:" + id);
+  } else if (b.dataset.profile) {
     const id = b.dataset.profile;
     if (changingProfile || !data?.profiles?.includes(id) || data.profile === id) return;
     manualProfile = true;

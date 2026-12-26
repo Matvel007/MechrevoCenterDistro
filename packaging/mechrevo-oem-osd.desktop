@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Mechrevo OEM OSD
+Exec=/usr/lib/mechrevo/oem-osd
+NoDisplay=true

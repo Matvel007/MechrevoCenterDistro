@@ -6,9 +6,10 @@ pkgdesc='MECHREVO laptop control center'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Matvel007/MechrevoCenterDistro'
 license=('LicenseRef-Proprietary')
-depends=('glibc' 'gcc-libs' 'glib2' 'gtk3' 'webkit2gtk-4.1' 'coreutils' 'polkit' 'libkscreen')
+depends=('glibc' 'gcc-libs' 'glib2' 'gtk3' 'gtk-layer-shell' 'webkit2gtk-4.1' 'coreutils' 'polkit' 'libkscreen')
 options=('!debug' '!strip')
 
 package() {
     cp -a "$startdir/image/usr" "$pkgdir/"
+    cp -a "$startdir/image/etc" "$pkgdir/"
 }

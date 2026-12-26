@@ -36,6 +36,13 @@ impl Reader {
                     data["profile"] = serde_json::json!(p.active);
                     data["profiles"] = serde_json::json!(p.choices);
                 }
+                match super::oem::read() {
+                    Ok((mode, choices)) => {
+                        data["oemMode"] = serde_json::json!(mode);
+                        data["oemModes"] = serde_json::json!(choices);
+                    }
+                    Err(key) => data["oemError"] = serde_json::json!(key),
+                }
                 data["hz"] = serde_json::json!(hz);
                 data["panel"] = super::brightness::snapshot();
                 (sampler, data)

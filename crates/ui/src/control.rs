@@ -57,6 +57,12 @@ pub fn change(view: &glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, message: &str
             "profileFailed",
             super::profiles::Profiles::apply,
         ),
+        "oem" => (
+            "oemModeDone",
+            "oemModeChanged",
+            "oemModeFailed",
+            super::oem::apply,
+        ),
         "brightness" => (
             "brightnessDone",
             "brightnessChanged",

@@ -83,6 +83,47 @@ fn unknown_device_and_hotplug() {
 }
 
 #[test]
+fn fan_fault_suspend_and_recovery() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = "sys/class/hwmon/hwmon7";
+    let mut monitor = Monitor::new(root);
+    files(
+        root,
+        dir,
+        &[
+            ("name", "controller"),
+            ("fan2_input", "0"),
+            ("fan9_input", "2410"),
+            ("fan9_fault", "1"),
+        ],
+    );
+    let first = monitor.snapshot();
+    assert_eq!(first.fans.len(), 2);
+    assert!(first
+        .fans
+        .iter()
+        .any(|f| f.label.ends_with("fan9") && f.rpm.is_none()));
+    fs::remove_file(root.join(dir).join("fan2_input")).unwrap();
+    files(root, dir, &[("fan9_fault", "0"), ("fan9_enable", "0")]);
+    assert!(monitor.snapshot().fans[0].rpm.is_none());
+    files(
+        root,
+        dir,
+        &[("fan9_enable", "1"), ("fan9_input", "invalid")],
+    );
+    assert!(monitor.snapshot().fans[0].rpm.is_none());
+    let power = format!("{dir}/device/power");
+    files(root, &power, &[("runtime_status", "suspended")]);
+    assert!(monitor.snapshot().fans.is_empty());
+    files(root, dir, &[("fan9_input", "1930")]);
+    files(root, &power, &[("runtime_status", "active")]);
+    let recovered = monitor.snapshot();
+    assert_eq!(recovered.fans.len(), 1);
+    assert_eq!(recovered.fans[0].rpm, Some(1930));
+}
+
+#[test]
 fn separate_system_batteries_and_units() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

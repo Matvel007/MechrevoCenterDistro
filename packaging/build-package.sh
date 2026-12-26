@@ -20,8 +20,16 @@ id=io.github.Matvel007.MechrevoCenterDistro
 cargo build --locked --release --workspace --bins --target-dir target
 install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
+install -Dm755 target/release/mechrevo-oem "$stage/usr/lib/mechrevo/oem"
+install -Dm644 packaging/inou-v1.tsv "$stage/usr/share/mechrevo/inou-v1.tsv"
+install -Dm755 target/release/mechrevo-oem-osd "$stage/usr/lib/mechrevo/oem-osd"
+install -Dm644 packaging/mechrevo-oem-osd.desktop "$stage/etc/xdg/autostart/mechrevo-oem-osd.desktop"
+install -Dm644 packaging/mechrevo-oem.service "$stage/usr/lib/systemd/system/mechrevo-oem.service"
 install -Dm644 packaging/mechrevo.desktop "$stage/usr/share/applications/$id.desktop"
 install -Dm644 assets/mechrevo.svg "$stage/usr/share/icons/hicolor/scalable/apps/$id.svg"
+for mode in power-saver balanced performance; do
+    install -Dm644 "assets/mechrevo-mode-$mode.svg" "$stage/usr/share/icons/hicolor/scalable/apps/mechrevo-mode-$mode.svg"
+done
 install -Dm644 packaging/charge.policy "$stage/usr/share/polkit-1/actions/$id.charge.policy"
 case "$format" in
     arch)
@@ -35,7 +43,7 @@ case "$format" in
         version=$(echo "$version" | tr '-' '~')
         mkdir -p "$stage/DEBIAN" "$work/debian"
         touch "$work/debian/control"
-        libs=$(cd "$work" && dpkg-shlibdeps -O image/usr/bin/mechrevo image/usr/lib/mechrevo/charge)
+        libs=$(cd "$work" && dpkg-shlibdeps -O image/usr/bin/mechrevo image/usr/lib/mechrevo/charge image/usr/lib/mechrevo/oem-osd)
         libs=${libs#shlibs:Depends=}
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF

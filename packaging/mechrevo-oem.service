@@ -1,0 +1,21 @@
+[Unit]
+Description=Mechrevo OEM performance mode service
+After=systemd-udev-settle.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/mechrevo/oem
+Group=users
+RuntimeDirectory=mechrevo
+RuntimeDirectoryMode=0755
+UMask=0077
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX
+PrivateDevices=false
+
+[Install]
+WantedBy=multi-user.target

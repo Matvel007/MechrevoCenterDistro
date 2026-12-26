@@ -15,10 +15,15 @@ Monitor and configure supported MECHREVO laptop features.
 %install
 mkdir -p %{buildroot}
 cp -a %{mcd_image}/usr %{buildroot}/
+cp -a %{mcd_image}/etc %{buildroot}/
 
 %files
 %{_bindir}/mechrevo
 /usr/lib/mechrevo/
+%{_datadir}/mechrevo/
+/usr/lib/systemd/system/mechrevo-oem.service
+/etc/xdg/autostart/mechrevo-oem-osd.desktop
+%{_datadir}/icons/hicolor/scalable/apps/mechrevo-mode-*.svg
 %{_datadir}/applications/io.github.Matvel007.MechrevoCenterDistro.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Matvel007.MechrevoCenterDistro.svg
 %{_datadir}/polkit-1/actions/io.github.Matvel007.MechrevoCenterDistro.charge.policy

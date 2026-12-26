@@ -7,6 +7,19 @@ pub struct Fan {
     pub label: String,
     pub rpm: Option<u64>,
 }
+
+fn fan_rpm(dir: &Path, key: &str) -> Option<u64> {
+    // hwmon flags are optional. An unreadable flag is not a healthy reading.
+    for (flag, expected) in [("enable", "1"), ("fault", "0")] {
+        match std::fs::read_to_string(dir.join(format!("{key}_{flag}"))) {
+            Ok(value) if value.trim() == expected => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return None,
+        }
+    }
+    number(dir.join(format!("{key}_input")))
+}
+
 fn channels(dir: &Path, prefix: &str) -> Vec<String> {
     entries(dir)
         .iter()
@@ -57,7 +70,7 @@ pub fn scan(root: &Path) -> (Option<f64>, Vec<Fan>) {
             let label = text(dir.join(format!("{key}_label"))).unwrap_or_else(|| key.clone());
             fans.push(Fan {
                 label: format!("{chip} · {label}"),
-                rpm: number(dir.join(format!("{key}_input"))),
+                rpm: fan_rpm(&dir, &key),
             });
         }
     }
