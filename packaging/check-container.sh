@@ -17,7 +17,7 @@ case "$ID" in
         ;;
     arch)
         pacman -Syu --noconfirm --needed base-devel gtk3 gtk-layer-shell webkit2gtk-4.1 \
-            dkms polkit kscreen desktop-file-utils
+            dkms linux-headers polkit kscreen desktop-file-utils
         ;;
     *) exit 1 ;;
 esac
@@ -35,6 +35,17 @@ case "$ID" in
 esac
 sh packaging/smoke-check.sh /
 test -L /etc/systemd/system/multi-user.target.wants/mechrevo-oem.service
+if [ "$ID" = arch ]; then
+    # The container shares the runner kernel, so target the installed Arch headers.
+    set -- /usr/lib/modules/*/build
+    test "$#" -eq 1 && test -d "$1"
+    kernel=${1%/build}
+    kernel=${kernel##*/}
+    if ! dkms status -m mechrevo-inou -k "$kernel" | grep -q ': installed'; then
+        dkms install -m mechrevo-inou -v 0.1.0 -k "$kernel"
+    fi
+    test "$(modinfo -k "$kernel" -F vermagic mechrevo_inou | cut -d' ' -f1)" = "$kernel"
+fi
 if /usr/lib/mechrevo/oem --prepare-driver; then
     echo "Unexpected INOU activation in a hardware-free container" >&2
     exit 1
