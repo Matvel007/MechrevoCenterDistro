@@ -6,6 +6,14 @@ dir="$data/MechrevoCenterDistro"
 id=io.github.Matvel007.MechrevoCenterDistro
 cargo build --locked --release --target-dir target
 mkdir -p "$dir" "$data/applications" "$data/icons/hicolor/scalable/apps"
+# Optional local Control Center assets, never bundled in distribution packages.
+if [ -n "${MECHREVO_FAN_TABLES:-}" ]; then
+    mkdir -p "$dir/UserFanTables"
+    for mode in Office Gaming Turbo; do
+        file="DefaultFanTable_$mode.json"
+        install -m 644 "$MECHREVO_FAN_TABLES/$file" "$dir/UserFanTables/$file"
+    done
+fi
 install -m 755 target/release/mechrevo "$dir/mechrevo.new"
 mv "$dir/mechrevo.new" "$dir/mechrevo"
 install -m 755 target/release/mechrevo-oem-osd "$dir/mechrevo-oem-osd.new"

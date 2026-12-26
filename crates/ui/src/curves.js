@@ -8,6 +8,29 @@ let channel = draft.cpu.length || !draft.gpu.length ? "cpu" : "gpu";
 let selected = 0, pendingCurve = null;
 const levels = () => draft[channel];
 const dirtyCurve = () => JSON.stringify(savedCurve) !== JSON.stringify(draft);
+let curvePreset = app.curves ? "local" : "auto", loadedMode = null;
+const editingCurve = () => dirtyCurve() || !!$(".curveFields.edited") || !!pendingCurve;
+function curveMode() {
+  const source = esc(draft.source || t("curveDraft"));
+  return curvePreset === "auto" && loadedMode && !dirtyCurve()
+    ? `${valueText("acProfile", loadedMode)} → ${source}` : source;
+}
+function presetButtons() {
+  const choices = [["auto",t("presetAuto")], ...Object.entries(app.templates).map(([id,d]) => [id,d.source])];
+  if (app.curves) choices.push(["local",t("curveDraft")]);
+  return `<div class="segments curvePresets" role="group" aria-label="${t("curvePresets")}">${choices.map(([id,name]) =>
+    `<button data-preset="${id}" aria-pressed="${curvePreset === id}">${esc(name)}</button>`).join("")}</div>`;
+}
+function followCurve(force = false) {
+  const mode = data?.oemMode ?? null;
+  if (!force && (curvePreset !== "auto" || loadedMode === mode || editingCurve())) return;
+  loadedMode = mode;
+  savedCurve = (curvePreset === "local" ? app.curves : app.templates[curvePreset === "auto" ? mode : curvePreset]) || freshCurve();
+  draft = cloneCurve(savedCurve);
+  selected = 0;
+  if (!levels().length) channel = draft.cpu.length || !draft.gpu.length ? "cpu" : "gpu";
+  if (page === "curve") render();
+}
 
 function importCurve(value) {
   if (!value) return notify("curveInvalid");
@@ -19,6 +42,7 @@ function importCurve(value) {
 }
 function curveSaved(ok) {
   if (ok) {
+    curvePreset = "local";
     savedCurve = pendingCurve;
     app.curves = savedCurve;
   }
@@ -26,19 +50,34 @@ function curveSaved(ok) {
   const key = ok ? "curveStored" : "saveError";
   log(t(key), ok ? "INFO" : "ERROR");
   notify(key);
-  if (page === "curve") syncCurve();
+  if (page === "curve") {
+    $(".curvePresets").outerHTML = presetButtons();
+    syncCurve();
+  }
 }
 function syncCurve() {
+  $('[data-live="curveMode"]').innerHTML = curveMode();
   const dirty = dirtyCurve() || !!$(".curveFields.edited");
   for (const action of ["saveCurve", "reset", "openCurve"]) {
     $(`[data-action="${action}"]`).disabled = !!pendingCurve || (action === "openCurve" ? dirty : !dirty);
   }
-  $("#curveStatus").textContent = t(dirty ? "curveUnsaved" : app.curves === false ? "curveInvalid" : "localOnly");
+  document.querySelectorAll("[data-preset]").forEach(b => {
+    b.disabled = dirty || !!pendingCurve;
+    b.setAttribute("aria-pressed", !dirty && b.dataset.preset === curvePreset);
+  });
+  $("#curveStatus").textContent = t(dirty ? "curveUnsaved" : app.curves === false ? "curveInvalid" : curvePreset !== "local" && draft.source ? "curveStandard" : "localOnly");
 }
 function commitLevel() {
   const inputs = [...document.querySelectorAll(".curveFields input")];
-  if (!inputs.every((el) => el.reportValidity())) return false;
-  const [up, down, duty] = inputs.map(el => el.value === "" ? null : el.valueAsNumber);
+  for (const el of inputs) {
+    if (!el.validity.valid) {
+      const details = el.closest("details");
+      if (details) details.open = true;
+      el.reportValidity();
+      return false;
+    }
+  }
+  const [up, duty, down] = inputs.map(el => el.value === "" ? null : el.valueAsNumber);
   levels()[selected] = { up, down, duty };
   return true;
 }
@@ -51,8 +90,7 @@ function curveAction(action) {
       render();
       send("saveCurve:" + JSON.stringify(pendingCurve));
       return;
-    case "reset": draft = cloneCurve(savedCurve); selected = 0; break;
-    case "addLevel": selected = levels().length; break;
+    case "reset": followCurve(true); return;
     case "removeLevel":
       levels().splice(selected, 1);
       selected = Math.max(0, selected - 1);
@@ -61,66 +99,81 @@ function curveAction(action) {
     default: return false;
   }
   render();
-  if (action === "addLevel") $(".curveFields input").focus();
 }
-// X is a table level, not an interpolated temperature. Both thresholds are editable.
-function xLevel(i) {
-  return levels().length === 1 ? 50 : i * 100 / (levels().length - 1);
+// Sort only the drawing. Keep duplicate temperatures and missing values in the source.
+function curvePath(max) {
+  const points = levels().filter(p => p.up != null).sort((a,b) => a.up - b.up);
+  if (!points.length) return ["",""];
+  const x = p => p.up * 100 / max;
+  const line = points.map(p => `${x(p)},${100-p.duty}`).join(" ");
+  return [line, `${x(points[0])},100 ${line} ${x(points.at(-1))},100`];
 }
-function curvePath() {
-  return levels().map((p,i) => `${xLevel(i)},${100-p.duty}`).join(" ");
-}
+const pointText = p => `${p.up ?? "—"} °C · ${p.duty}%`;
 function graph() {
-  const path = curvePath();
-  const dots = levels().map((p,i) =>
-    `<button role="slider" data-point="${i}" style="left:${xLevel(i)}%;bottom:${p.duty}%"
-       aria-label="${t("curveLevel", i + 1)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.duty}"
-       aria-orientation="vertical" class="${i === selected ? "chosen" : ""}"></button>
-     <em style="left:${xLevel(i)}%">${i + 1}</em>`).join("");
-  return `<div class="graph" style="--steps:${Math.max(1,levels().length-1)}" title="${t("drag")}">
+  const max = Math.ceil(Math.max(100,...levels().map(p => p.up ?? 0))/10)*10;
+  const [path,fill] = curvePath(max);
+  const dots = levels().map((p,i) => p.up == null ? "" :
+    `<button role="slider" data-point="${i}" style="left:${p.up*100/max}%;bottom:${p.duty}%"
+       aria-label="${p.up} °C" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.duty}"
+       aria-orientation="vertical" class="${i === selected ? "chosen" : ""}"></button>`).join("");
+  return `<div class="graph" data-max="${max}" style="--steps:10">
+    <div class="curveAxes">${t("curveUp")} →</div>
+    ${Array.from({length:11}, (_,i) => `<em style="left:${i*10}%">${i*max/10}°</em>`).join("")}
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">
     <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-    <polygon fill="url(#shade)" points="0,100 ${path} 100,100"/><polyline points="${path}" stroke="currentColor" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
+    <polygon fill="url(#shade)" points="${fill}"/><polyline points="${path}" stroke="currentColor" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
     ${[0,20,40,60,80,100].map(n => `<span style="bottom:${n}%">${n}%</span>`).join("")}
-    ${dots || `<p class="curveEmpty">${t("curveEmpty")}</p>`}</div>`;
+    ${dots || `<p class="curveEmpty">${t(levels().length ? "curveMissing" : "curveEmpty")}</p>`}</div>`;
 }
 function levelEditor() {
   const point = levels()[selected];
+  if (!point) return "";
   const field = (key, value, max, required) =>
-    `<label>${t(key)}<input type="number" step="1" min="0" max="${max}" value="${value ?? ""}" placeholder="—" ${required ? "required" : ""}></label>`;
-  return `<h2>${t("curveLevel",selected+1)}</h2>
-    <div class="curveFields">${field("curveUp",point?.up,254,!point)}${field("curveDown",point?.down,254,false)}${field("curveDuty",point?.duty,100,true)}</div>
-    <div class="curveActions">${btn("setLevel",t(point ? "updateLevel" : "addLevel"),"secondary")}
-    ${point ? btn("removeLevel",t("removeLevel")) : ""}</div>`;
+    `<div><label class="curveTerm" for="${key}">${t(key)}</label>
+      <span role="tooltip" id="${key}Hint">${t(key+"Hint")}</span>
+      <input id="${key}" aria-describedby="${key}Hint" type="number" step="1" min="0" max="${max}" value="${value ?? ""}" placeholder="—" ${required ? "required" : ""}></div>`;
+  const picker = `<select id="curvePicker" aria-label="${t("curvePoint")}">${levels().map((p,i) =>
+    `<option value="${i}" ${i===selected?"selected":""}>${pointText(p)}${levels().some((q,j)=> j!==i && q.up===p.up && q.duty===p.duty) ? ` (#${i+1})` : ""}</option>`).join("")}</select>`;
+  return `${line(h("curvePoint"),picker)}
+    <div class="curveFields">${field("curveUp",point.up,254,true)}${field("curveDuty",point.duty,100,true)}
+    <details><summary>${t("additional")}</summary>${field("curveDown",point.down,254,false)}</details></div>
+    <div class="curveActions">${btn("setLevel",t("updateLevel"),"secondary")}
+    ${levels().length > 1 ? btn("removeLevel") : ""}</div>`;
 }
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
   return `<div class="grid editor">${panel(
     line(h("curveTitle"),`<div class="segments">${tabs}</div>`) +
-    line(`<span class="curveName">${draft.source ? esc(draft.source) : t("curveDraft")}</span>`, `<span class="accent" id="curveStatus"></span>`) +
-    graph() +
+    line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
+    presetButtons() +
+    line(`<strong>↑ ${t("curveAxis")}</strong>`,`<small>${t("drag")}</small>`,"axisTitle") + graph() +
     `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}</div>` +
-    `<p>${t("curveLocalHint")}</p>`)}
-    <div class="stack">${panel(`<div id="levelEditor">${levelEditor()}</div>
-    <button data-action="addLevel" class="accent" ${levels().length >= 16 || !levels()[selected] ? "hidden" : ""}>＋ ${t("addLevel")}</button>`)}
-    ${panel(h("fans")+live("fanRows")+lockedToggle("boost","unsupported"))}</div></div>`;
+    `<p><span data-live="curveMode" class="curveName">${curveMode()}</span> · ${t("curveLocalHint")}</p>`)}
+    <div class="stack">${levels().length ? panel(`<div id="levelEditor">${levelEditor()}</div>`) : ""}
+    ${panel(h("fans")+live("currentPwm")+live("fanRows")+lockedToggle("boost","unsupported"))}</div></div>`;
 }
-function selectPoint(b) {
-  selected = +b.dataset.point;
-  document.querySelectorAll("[data-point]").forEach(el => el.classList.toggle("chosen", el === b));
+function selectPoint(index) {
+  selected = index;
+  document.querySelectorAll("[data-point]").forEach(el => el.classList.toggle("chosen", +el.dataset.point === selected));
   $("#levelEditor").innerHTML = levelEditor();
-  $('[data-action="addLevel"]').hidden = levels().length >= 16;
   syncCurve();
 }
-function pointValue(b,v) {
-  if (selected !== +b.dataset.point) selectPoint(b);
+function pointValue(b,v,temp) {
+  if (selected !== +b.dataset.point) selectPoint(+b.dataset.point);
+  const max = +b.parentElement.dataset.max;
+  const p = levels()[selected];
+  p.up = Math.max(0,Math.min(max,254,Math.round(temp ?? p.up)));
+  b.style.left = p.up*100/max + "%";
+  b.setAttribute("aria-label",`${p.up} °C`);
+  $("#curveUp").value = p.up;
   const duty = Math.max(0,Math.min(100,Math.round(v)));
   levels()[selected].duty = duty;
   b.style.bottom = duty + "%";
   b.setAttribute("aria-valuenow",duty);
-  $(".curveFields input[max='100']").value = duty;
-  const path = curvePath();
-  $(".graph polygon").setAttribute("points",`0,100 ${path} 100,100`);
+  $("#curveDuty").value = duty;
+  $("#curvePicker").options[selected].textContent = pointText(p);
+  const [path,fill] = curvePath(max);
+  $(".graph polygon").setAttribute("points",fill);
   $(".graph polyline").setAttribute("points",path);
   syncCurve();
 }

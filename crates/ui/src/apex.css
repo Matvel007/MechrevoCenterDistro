@@ -433,10 +433,15 @@ h2,
   transform: rotate(-60deg);
   transition: transform 0.42s cubic-bezier(0.15, 0.83, 0.3, 1);
 }
-.tile:is(:hover, :focus-visible) .needle {
+.card:is(:hover, :focus-visible) .needle {
   transform: rotate(57deg);
 }
-.tile:is(:hover, :focus-visible) .cool {
+.tile:is(:hover, :focus-visible) .general { transform: rotate(45deg); }
+.symbol.general svg { stroke-width: 1.65; }
+.tile:is(:hover, :focus-visible) .cool .fan-blades,
+.rotor .fan-blades {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
   animation: spin 1.15s linear infinite;
 }
 .tile:is(:hover, :focus-visible) .flash {
@@ -563,9 +568,23 @@ footer {
   background: var(--muted);
 }
 .battery .bar {
+  position: relative;
   transform: none;
   height: 100%;
   mask-image: repeating-linear-gradient(to right, #000 0 14%, transparent 14% 16.66%);
+}
+.battery[data-charging] .bar:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #e1fffa 50%, transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: chargeSweep 1800ms var(--phase) linear infinite;
+  background-position: -70% 0;
+}
+@keyframes chargeSweep {
+  from { background-position: -70% 0; }
+  80%, to { background-position: 170% 0; }
 }
 .title {
   min-height: clamp(68px, 13vh, 140px);
@@ -896,12 +915,46 @@ section > * + *,
   align-items: center;
 }
 .curveFields {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   color: var(--muted);
   font-size: .85em;
 }
+.curveFields > div { min-width: 0; }
+.curveFields details { grid-column: 1 / -1; }
+.curveFields summary { cursor: pointer; }
+.curveFields details > div { margin-top: .6em; }
+.axisTitle { font-size: .9em; }
+.axisTitle small { color: var(--muted); }
+.editor .curvePresets { flex-wrap: wrap; gap: 4px; }
+.editor .curvePresets button { padding: .35em .8em; min-height: 34px; font-size: .83em; }
+.editor .curveName { color: var(--a); overflow-wrap: anywhere; white-space: normal; }
+#curveStatus { font-size: .86em; }
+.editor .curvePresets { margin-top: .35em; }
+.curveTerm {
+  color: var(--a);
+  font-weight: 600;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: .24em;
+}
+.curveFields [role="tooltip"] {
+  position: absolute;
+  z-index: 3;
+  inset: auto 0 calc(100% + 8px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--a);
+  box-shadow: 0 5px 16px #0006;
+  color: var(--fg);
+  padding: .65em .85em;
+  line-height: 1.4;
+  visibility: hidden;
+}
+.curveTerm:hover + [role="tooltip"],
+.curveFields:not(:has(.curveTerm:hover)) div:focus-within [role="tooltip"] { visibility: visible; }
 .curveFields input {
   display: block;
   margin-top: .5em;
@@ -913,8 +966,22 @@ section > * + *,
   font-size: 1.15em;
 }
 .curveFields input:focus { border-color: var(--a); }
-#levelEditor > * + * { margin-top: var(--gap); }
+#levelEditor > * + * { margin-top: 1.4vh; }
 .editor [hidden] { display: none; }
+.editor > section > * + * { margin-top: 1.15vh; }
+.editor > section > .graph { margin-top: 3vh; margin-bottom: calc(5vh + 24px); }
+.curveAxes {
+  position: absolute;
+  top: calc(105% + 22px);
+  width: 100%;
+  font-size: 14px;
+  text-align: center;
+  color: var(--fg);
+}
+.editor > section > p { font-size: .86em; }
+.editor .stack > section + section { margin-top: 1.5vh; }
+.editor .stack > section > * + * { margin-top: 1.4vh; }
+[data-live="currentPwm"]:empty { display: none; }
 .curveEmpty {
   position: absolute;
   inset: 30% 5%;
@@ -927,7 +994,7 @@ section > * + *,
   position: relative;
   color: var(--a);
   margin: 4vh 16px 6vh 52px;
-  height: 23vh;
+  height: calc(23vh - 24px);
   background:
     linear-gradient(var(--border) 1px, transparent 1px),
     linear-gradient(90deg, var(--border) 1px, transparent 1px);
@@ -960,7 +1027,7 @@ section > * + *,
   width: 18px;
   height: 18px;
   transform: translate(-50%, 50%);
-  cursor: ns-resize;
+  cursor: move;
   touch-action: none;
 }
 .graph button:before {
@@ -971,6 +1038,8 @@ section > * + *,
   transform: rotate(45deg);
 }
 .graph button.chosen:before { box-shadow: 0 0 0 3px var(--fg); }
+.graph button.chosen { z-index: 1; }
+.graph button:is(:hover, :focus, :active) { z-index: 2; }
 .graph button:is(:hover, :focus, :active):after {
   content: attr(aria-label) " · " attr(aria-valuenow) "%";
   position: absolute;

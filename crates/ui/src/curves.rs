@@ -127,6 +127,28 @@ pub(super) fn initial() -> serde_json::Value {
     })
 }
 
+// Original Control Center presets are editor seeds, not EC readback.
+pub(super) fn templates() -> serde_json::Value {
+    let dir = glib::user_data_dir()
+        .join(super::NAME)
+        .join("UserFanTables");
+    let mut result = serde_json::json!({});
+    for (mode, name) in [
+        ("power-saver", "Office"),
+        ("balanced", "Gaming"),
+        ("performance", "Turbo"),
+    ] {
+        let source = format!("DefaultFanTable_{name}");
+        if let Some(mut draft) = read(&dir.join(format!("{source}.json")))
+            .filter(|d| d.source == source && !(d.cpu.is_empty() && d.gpu.is_empty()))
+        {
+            draft.source = name.into();
+            result[mode] = serde_json::json!(draft);
+        }
+    }
+    result
+}
+
 fn store(file: &Path, json: &str) -> Option<()> {
     if json.len() as u64 > LIMIT {
         return None;

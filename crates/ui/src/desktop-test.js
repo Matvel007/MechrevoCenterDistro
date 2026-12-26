@@ -3,11 +3,24 @@
   const errors = [];
   const originalData = data;
   go("home");
+  const asleep = {...originalData, controller_gpu_temp:49, gpus:[
+    {id:"a",name:"integrated",sleeping:false},{id:"b",name:"discrete",sleeping:true}]};
+  measure(asleep);
+  const gpuGauge = () => $("footer .gauge:nth-child(2)").textContent;
+  if (!gpuGauge().includes("49°C") || !gpuGauge().includes("EC") || gpu()?.load != null)
+    return "sleeping GPU sensor";
+  measure({...asleep,controller_gpu_temp:null});
+  if (gpuGauge().includes("49°C")) return "stale controller temperature";
+  measure({...asleep,gpus:[{id:"b",name:"discrete",temp:57,load:10,sleeping:false}]});
+  if (!gpuGauge().includes("57°C") || gpuGauge().includes("EC")) return "GPU driver priority";
   measure({ ...originalData, model: "Long model ".repeat(45) });
   if (!document.body.classList.contains("dark") || main.scrollWidth > main.clientWidth + 1)
     return "dark theme or model overflow";
   go("home");
   const tile = $(".tile");
+  const fanPath = $(".tile .cool path")?.getAttribute("d");
+  if (!$(".tile .power .flash") || !$(".tile .perf .scan") || !fanPath || !app.art.fan.includes(fanPath))
+    return "home icons";
   tile.focus();
   tile.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   if (document.activeElement !== tile.nextElementSibling) return "Apex navigation";
@@ -56,6 +69,14 @@
     }
   }
   go("home");
+  for (const [status, percent, animated] of [
+    ["Charging", 92, true], ["Charging", 100, false], ["Not charging", 92, false], ["Discharging", 55, false],
+  ]) {
+    measure({...originalData, power:{online:status !== "Discharging", batteries:[{status,percent}]}});
+    if (!!$(".battery[data-charging]") !== animated || $(".battery i").style.width !== percent+"%")
+      return "battery charging indicator";
+  }
+  measure(originalData);
   $('[data-action="system"]').click();
   $('nav [data-action="caps"]').click();
   if (page !== "caps" || !main.textContent.includes(t("constraints"))) return "capabilities";
@@ -66,14 +87,56 @@
   $('[data-toggle="keyboard"]').click();
   if (state.keyboard === sample.keyboard) return "keyboard";
   state.keyboard = sample.keyboard;
+  const templates = app.templates;
+  go("auto");
+  measure({...originalData, fan_controls:[{label:"pwm4",mode:"fanManual"}]});
+  if (!$('[data-live="fanControl"]').textContent.includes(t("fanManual"))) return "manual fan state";
+  measure({...originalData, fan_controls:[]});
+  if (!$('[data-live="fanControl"]').textContent.includes(t("fanControlUnknown"))) return "stale fan state";
+  go("home");
+  $('[data-action="cool"]').click();
+  if (page !== "auto" || !$(".rotor svg") || !$('nav .active[data-action="auto"]')) return "automatic cooling tab";
+  if (prefs.motion && app.motion && !matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      !document.hidden && (getComputedStyle($(".rotor .fan-blades")).animationName !== "spin" ||
+      getComputedStyle($(".rotor svg")).animationName !== "none")) return "automatic rotor";
+  measure({...originalData, oemMode:"balanced", pwm:{2:0}});
+  measure({...originalData, oemMode:"balanced", pwm:{2:28}});
+  if (!$('[data-live="pwmRows"] polyline')) return "PWM history";
+  measure({...originalData, oemMode:"performance", pwm:{2:45}});
+  if ($('[data-live="pwmRows"] polyline')) return "mixed PWM modes";
+  app.templates = {
+    balanced: {version:1,source:"Gaming",cpu:[{up:55,down:48,duty:61}],gpu:[]},
+    performance: {version:1,source:"Turbo",cpu:[{up:66,down:49,duty:73}],gpu:[{up:60,down:45,duty:68}]},
+  };
+  measure({...originalData, oemMode:null, profile:"balanced"});
   go("curve");
+  if ($("[data-point]")) return "Linux profile selected OEM curve";
+  measure({...originalData, oemMode:"balanced"});
+  if (levels()[0]?.duty !== 61) return "standard curve";
+  $('[data-preset="performance"]').click();
+  $('[data-channel="gpu"]').click();
+  if (levels()[0]?.duty !== 68 || data.oemMode !== "balanced") return "paired GPU preset";
+  $('[data-channel="cpu"]').click();
+  if (levels()[0]?.duty !== 73) return "paired CPU preset";
+  $('[data-preset="auto"]').click();
+  if (levels()[0]?.duty !== 61) return "follow mode";
+  measure({...originalData, oemMode:"performance"});
+  if (levels()[0]?.duty !== 73) return "standard mode change";
+  pointValue($("[data-point]"), 71);
+  if (!$('[data-preset="balanced"]').disabled) return "unprotected draft";
+  measure({...originalData, oemMode:"balanced"});
+  if (levels()[0]?.duty !== 71 || app.templates.performance.cpu[0].duty !== 73) return "lost curve edits";
+  $('[data-action="reset"]').click();
+  if (levels()[0]?.duty !== 61) return "current template reset";
+  app.templates = templates;
+  measure({...originalData, oemMode:null});
   if ($("[data-point]") || !$('[data-action="saveCurve"]').disabled) return "invented curve";
-  for (const [up, down, duty] of [[45,40,30],[65,57,51]]) {
-    if (levels().length) $('[data-action="addLevel"]').click();
-    [...document.querySelectorAll(".curveFields input")].forEach((el,i) => el.value = [up,down,duty][i]);
-    $('[data-action="setLevel"]').click();
-  }
+  if ($("#levelEditor")) return "empty channel editor";
+  importCurve({version:1,source:"test",cpu:[{up:45,down:40,duty:30},{up:65,down:57,duty:51}],gpu:[]});
   const point = $('[data-point="1"]');
+  if (point.style.left !== "65%") return "temperature axis";
+  point.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+  if (draft.cpu[1].up !== 64 || point.style.left !== "64%" || draft.cpu[1].duty !== 51) return "temperature edit";
   point.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
   if (draft.cpu[1].duty !== 52 || draft.cpu[1].down !== 57) return "curve";
   $('[data-channel="gpu"]').click();
@@ -87,6 +150,7 @@
   if (draft.cpu[0].up !== 49) return "curve threshold";
   $('[data-action="reset"]').click();
   if ($("[data-point]") || dirtyCurve()) return "curve reset";
+  measure(originalData);
   go("console");
   if (!$("#log").textContent.includes("DEMO")) return "logging";
   const bridge = window.webkit.messageHandlers.ui;

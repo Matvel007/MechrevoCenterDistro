@@ -10,7 +10,7 @@ const MODES: [(&str, u8); 3] = [
     ("performance", 0x10),
 ];
 
-fn resource(map: &str, device: &str, layout: &Layout) -> Option<u64> {
+fn resource(map: &str, device: &str, layout: &Layout, offset: u64) -> Option<u64> {
     let mut address = None;
     let mut previous_end = 0;
     for line in map.lines() {
@@ -19,7 +19,7 @@ fn resource(map: &str, device: &str, layout: &Layout) -> Option<u64> {
         let start = u64::from_str_radix(start, 16).ok()?;
         let end = u64::from_str_radix(end, 16).ok()?;
         if owner == device {
-            let byte = start.checked_add(layout.offset)?;
+            let byte = start.checked_add(offset)?;
             if address.is_some()
                 || start != layout.base
                 || start <= previous_end
@@ -37,7 +37,7 @@ fn resource(map: &str, device: &str, layout: &Layout) -> Option<u64> {
     address
 }
 
-fn locate(root: &Path, layout: &Layout) -> Option<u64> {
+fn locate(root: &Path, layout: &Layout, offset: u64) -> Option<u64> {
     let mut device = None;
     for entry in fs::read_dir(root.join("sys/bus/platform/devices")).ok()? {
         let entry = entry.ok()?;
@@ -69,6 +69,7 @@ fn locate(root: &Path, layout: &Layout) -> Option<u64> {
         &fs::read_to_string(root.join("proc/iomem")).ok()?,
         &name,
         layout,
+        offset,
     )
 }
 
@@ -87,13 +88,45 @@ impl<'a> Controller<'a> {
     }
 
     fn address(&self) -> io::Result<u64> {
-        locate(self.root, &self.layout)
+        locate(self.root, &self.layout, self.layout.offset)
             .ok_or_else(|| io::Error::other("no exclusive INOU resource"))
     }
 
     pub fn read(&self) -> io::Result<&'static str> {
         let address = self.address()?;
         self.read_at(address)
+    }
+
+    // Platform sensor, not a PCI adapter reading. VGAT is in whole °C.
+    pub fn gpu_temperature(&self) -> Option<u8> {
+        let address = locate(self.root, &self.layout, self.layout.gpu_temp?)?;
+        let mut value = [0];
+        fs::File::open(self.root.join("dev/mem"))
+            .ok()?
+            .read_exact_at(&mut value, address)
+            .ok()?;
+        (1..=150).contains(&value[0]).then_some(value[0])
+    }
+
+    // Raw channel IDs are not CPU/GPU assignments. Values use the kernel
+    // driver's PWM_MAX=200, never the units of the JSON curve editor.
+    pub fn cooling(&self) -> io::Result<String> {
+        let mode = self.read()?;
+        let mut reply = mode.to_owned();
+        let file = fs::File::open(self.root.join("dev/mem"))?;
+        for &(id, offset) in &self.layout.pwm {
+            let Some(address) = locate(self.root, &self.layout, offset) else {
+                continue;
+            };
+            let mut value = [0];
+            if file.read_exact_at(&mut value, address).is_ok() && value[0] <= 200 {
+                reply.push_str(&format!(" {id}:{}", value[0]));
+            }
+        }
+        if self.read()? != mode {
+            return Err(io::Error::other("mode changed"));
+        }
+        Ok(reply)
     }
 
     fn read_at(&self, address: u64) -> io::Result<&'static str> {
@@ -151,12 +184,14 @@ mod tests {
     fn resource_must_be_named_unique_bounded_and_unclaimed() {
         let id = "INOU0000:42";
         let layout = Layout {
+            gpu_temp: None,
+            pwm: vec![],
             base: 0x9000,
             offset: 0x123,
             writable: vec![],
         };
         assert_eq!(
-            resource("9000-9fff : INOU0000:42", id, &layout),
+            resource("9000-9fff : INOU0000:42", id, &layout, layout.offset),
             Some(0x9123)
         );
         for map in [
@@ -168,7 +203,7 @@ mod tests {
             "9000-9fff : INOU0000:42\n  9000-9fff : driver",
             "8000-afff : System RAM\n9000-9fff : INOU0000:42",
         ] {
-            assert_eq!(resource(map, id, &layout), None);
+            assert_eq!(resource(map, id, &layout, layout.offset), None);
         }
     }
 
@@ -188,6 +223,8 @@ mod tests {
         let mut ec = Controller {
             root,
             layout: Layout {
+                gpu_temp: Some(0x410),
+                pwm: vec![(1, 0x457), (2, 0x458)],
                 base: 0x3000,
                 offset: 0x456,
                 writable: vec!["performance"],
@@ -207,9 +244,18 @@ mod tests {
         assert!(ec.apply("power-saver").is_err());
         ec.layout.writable.push("performance");
         fs::create_dir(dir.join("driver")).unwrap();
+        file.write_all_at(&[49], 0x3410).unwrap();
+        assert_eq!(ec.gpu_temperature(), None);
         assert!(ec.apply("performance").is_err());
         fs::remove_dir(dir.join("driver")).unwrap();
+        assert_eq!(ec.gpu_temperature(), Some(49));
+        for invalid in [0, 254, 255] {
+            file.write_all_at(&[invalid], 0x3410).unwrap();
+            assert_eq!(ec.gpu_temperature(), None);
+        }
         assert_eq!(ec.read().unwrap(), "balanced");
+        file.write_all_at(&[56, 255], address + 1).unwrap();
+        assert_eq!(ec.cooling().unwrap(), "balanced 1:56");
         ec.apply("performance").unwrap();
         assert_eq!(ec.read().unwrap(), "performance");
     }

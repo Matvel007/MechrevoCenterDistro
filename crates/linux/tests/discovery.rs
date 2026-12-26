@@ -124,6 +124,84 @@ fn fan_fault_suspend_and_recovery() {
 }
 
 #[test]
+fn cooling_mode_requires_fresh_readback_after_loss_or_suspend() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let dir = "sys/class/hwmon/hwmon13";
+    let mut monitor = Monitor::new(root);
+    files(
+        root,
+        dir,
+        &[("name", "controller"), ("pwm4", "255"), ("pwm4_mode", "1")],
+    );
+    assert!(monitor.snapshot().fan_controls.is_empty());
+    for (raw, expected) in [
+        ("1", "fanManual"),
+        ("0", "fanUnregulated"),
+        ("2", "auto"),
+        ("bad", "unknown"),
+    ] {
+        files(root, dir, &[("pwm4_enable", raw)]);
+        assert_eq!(monitor.snapshot().fan_controls[0].mode, expected);
+    }
+    let power = format!("{dir}/device/power");
+    files(root, &power, &[("runtime_status", "suspended")]);
+    assert!(monitor.snapshot().fan_controls.is_empty());
+    files(root, dir, &[("pwm4_enable", "3")]);
+    files(root, &power, &[("runtime_status", "active")]);
+    assert_eq!(monitor.snapshot().fan_controls[0].mode, "auto");
+    fs::remove_file(root.join(dir).join("pwm4_enable")).unwrap();
+    assert!(monitor.snapshot().fan_controls.is_empty());
+}
+
+#[test]
+fn acpi_tachometer_and_native_pwm_are_independent() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let acpi = "sys/bus/acpi/devices/PNP0C0B:03";
+    let hw = "sys/class/hwmon/hwmon42";
+    files(root, acpi, &[("fan_speed_rpm", "2013")]);
+    files(
+        root,
+        hw,
+        &[
+            ("name", "uniwill"),
+            ("temp6_label", "GPU"),
+            ("temp6_input", "47500"),
+            ("temp1_label", "CPU"),
+            ("temp1_input", "71000"),
+            ("pwm7", "153"),
+            ("pwm8", "256"),
+            ("pwm7_enable", "1"),
+        ],
+    );
+    files(
+        root,
+        "sys/class/thermal/cooling_device2",
+        &[("cur_state", "1")],
+    );
+    let mut monitor = Monitor::new(root);
+    let first = monitor.snapshot();
+    assert_eq!(first.fans.len(), 1);
+    assert_eq!(first.fans[0].rpm, Some(2013));
+    assert_eq!(first.controller_gpu_temp, Some(47.5));
+    assert_eq!(
+        first.pwm.unwrap().into_iter().collect::<Vec<_>>(),
+        [(7, 60.)]
+    );
+    files(root, acpi, &[("fan_speed_rpm", "4294967295")]);
+    files(
+        root,
+        &format!("{hw}/device/power"),
+        &[("runtime_status", "suspended")],
+    );
+    let next = monitor.snapshot();
+    assert!(next.fans[0].rpm.is_none());
+    assert!(next.pwm.unwrap().is_empty());
+    assert!(next.controller_gpu_temp.is_none());
+}
+
+#[test]
 fn separate_system_batteries_and_units() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

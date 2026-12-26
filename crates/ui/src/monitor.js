@@ -12,8 +12,10 @@ const gpus = () => data?.gpus ?? [];
 const gpu = () =>
   gpus().find((g) => g.temp != null) ??
   gpus().find((g) => g.load != null) ??
+  gpus().find((g) => g.sleeping) ??
   gpus().find((g) => !g.sleeping) ??
   gpus()[0];
+const gpuTemp = () => gpu()?.temp ?? (gpus().length ? data?.controller_gpu_temp : null);
 const sourceName = () => (data?.power.online == null ? t("none") : t(data.power.online ? "ac" : "dc"));
 const profileName = () =>
   ({ "power-saver": t("eco"), balanced: t("balanced"), performance: t("perf") })[data?.profile] ??
@@ -27,14 +29,18 @@ function telemetry() {
       name,
       v == null ? null : fmt(v, 0),
       "°C",
-      `<div class="spark" title="${t("load")}">${chart(i, true)}</div>`,
+      `<div class="spark">${chart(i, true)}</div>`,
     );
   const used = data?.used_bytes,
     total = data?.total_bytes,
     pack = batteries()[0];
+  // Keep the sweep in phase when a sensor refresh replaces the footer.
+  const charging = pack?.status === "Charging" && pack.percent != null && pack.percent < 100
+    && data.power.online !== false;
+  const sweep = charging ? `data-charging style="--phase:-${performance.now() % 1800}ms"` : "";
   return (
     temp("CPU", data?.cpu_temp, 0) +
-    temp("GPU", gpu()?.temp, 1) +
+    temp(gpu()?.temp == null && gpuTemp() != null ? `<span title="${t("gpuController")}">GPU · EC</span>` : "GPU", gpuTemp(), 1) +
     gauge(
       t("ram"),
       used == null ? null : fmt(used / 2 ** 30),
@@ -45,7 +51,7 @@ function telemetry() {
       sourceName(),
       pack?.percent,
       "%",
-      pack?.percent != null ? `<div class="battery">${bars(pack.percent)}</div>` : "",
+      pack?.percent != null ? `<div class="battery" ${sweep}>${bars(pack.percent)}</div>` : "",
     )
   );
 }
@@ -90,7 +96,7 @@ function systemMeters() {
     metric(
       "gpu",
       gpu()?.sleeping ? t("sleeping") : percent(gpu()?.load),
-      temperature(gpu()?.temp),
+      temperature(gpuTemp()),
       gpu()?.load,
     ),
     metric("memory", size(used), size(total), used != null && total ? (100 * used) / total : null),
@@ -300,6 +306,16 @@ const regions = {
   cpuView,
   gpuView,
   fanRows,
+  fanControl: () => data?.fan_controls?.length
+    ? data.fan_controls.map(({label,mode}) =>
+        line(text(label), `<strong>${t(mode)}</strong>`, "row")).join("")
+    : `<p>${t("fanControlUnknown")}</p>`,
+  currentPwm: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
+    line(`<span>${t("pwmChannel", id)}</span>`, `<strong class="accent">${percent(value)}</strong>`)).join(""),
+  pwmRows: () => Object.entries(data?.pwm ?? {}).map(([id, value]) =>
+    line(`<span>${t("pwmChannel", id)} · ${percent(value)}</span>`,
+      `<div class="spark" style="height:46px">${chart(id, true, "pwm")}</div>`, "row")).join(""),
+  curveMode: () => curveMode(),
   hz,
   profileName,
   oemCards: () => oemCards(),
@@ -312,12 +328,13 @@ function measure(next) {
   const previous = gpu()?.id;
   const previousOnline = data?.power?.online;
   data = next;
+  followCurve();
   if (next) automation(next, previousOnline);
   syncBrightness();
   const now = Date.now();
   if (!data || previous !== gpu()?.id || now - historyPoints.at(-1)?.time > 12000) historyPoints = [];
   if (data) {
-    historyPoints.push({ time: now, load: [data.cpu_load, gpu()?.load] });
+    historyPoints.push({ time: now, load: [data.cpu_load, gpu()?.load], pwm: data.pwm, mode: data.oemMode, online: data.power.online });
     historyPoints = historyPoints.filter((p) => p.time >= now - 60000);
     expiry = setTimeout(() => measure(null), Math.max(8000, prefs.interval * 3000));
   }

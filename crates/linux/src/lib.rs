@@ -13,7 +13,7 @@ use std::{
 
 pub use graphics::Gpu;
 pub use power::{set_charging, Battery, Power, CHARGE_HELPER};
-pub use sensors::Fan;
+pub use sensors::{Fan, FanControl};
 
 // Access belongs to one operation. Only a verified writer may report Writable.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -54,10 +54,13 @@ pub struct Snapshot {
     pub threads: Option<usize>,
     pub cpu_load: Option<f64>,
     pub cpu_temp: Option<f64>,
+    pub controller_gpu_temp: Option<f64>,
     pub total_bytes: Option<u64>,
     pub used_bytes: Option<u64>,
     pub gpus: Vec<Gpu>,
     pub fans: Vec<Fan>,
+    pub fan_controls: Vec<FanControl>,
+    pub pwm: Option<std::collections::BTreeMap<u32, f64>>,
     pub power: Power,
     pub features: Vec<Feature>,
 }
@@ -233,7 +236,13 @@ impl Monitor {
                 });
             }
         }
-        let (cpu_temp, fans) = sensors::scan(root);
+        let sensors::Readings {
+            cpu: cpu_temp,
+            controller_gpu_temp,
+            fans,
+            fan_controls,
+            pwm,
+        } = sensors::scan(root);
         Snapshot {
             vendor: dmi(root, "sys_vendor"),
             model: dmi(root, "product_name").or_else(|| dmi(root, "board_name")),
@@ -245,9 +254,12 @@ impl Monitor {
             threads: (threads > 0).then_some(threads),
             cpu_load,
             cpu_temp,
+            controller_gpu_temp,
             total_bytes,
             used_bytes,
             fans,
+            fan_controls,
+            pwm,
             gpus: self.graphics.scan(root),
             power: power::scan(root, &mut features),
             features,

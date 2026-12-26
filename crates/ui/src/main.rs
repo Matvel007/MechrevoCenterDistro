@@ -31,6 +31,7 @@ fn document() -> String {
         "version": VERSION.replace("-beta.1"," b"),
         "prefs": settings,
         "curves": curves::initial(),
+        "templates": curves::templates(),
         "locale": glib::language_names().first().map(|s|s.as_str()),
         "motion": gtk::Settings::default().is_none_or(|s|s.is_gtk_enable_animations()),
         "backend":gdk::Display::default().map(|d|d.type_().name()),
@@ -358,7 +359,14 @@ mod tests {
             v.load_html(&document(), None);
             wait(100).await;
             while v.is_loading() {wait(25).await;}
-            assert_eq!(run("go('curve');$('[data-point]').getAttribute('aria-valuenow')").await.unwrap().to_string(),"61");
+            assert_eq!(run("go('cool');$('[data-point]').getAttribute('aria-valuenow')").await.unwrap().to_string(),"61");
+            run("go('auto');true").await.unwrap();
+            wait(100).await;
+            assert_eq!(settings()["coolingTab"],"auto");
+            v.load_html(&document(), None);
+            wait(100).await;
+            while v.is_loading() {wait(25).await;}
+            assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
             fs::remove_file(path.with_file_name("curves.json")).unwrap();
             fs::remove_file(&path).unwrap();
             fs::remove_dir(path.parent().unwrap()).unwrap();

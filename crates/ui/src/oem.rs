@@ -31,6 +31,14 @@ fn known(mode: &str) -> bool {
     matches!(mode, "power-saver" | "balanced" | "performance")
 }
 
+pub fn gpu_temperature() -> Option<u8> {
+    request("GPU_TEMP")
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|v| (1..=150).contains(v))
+}
+
 pub fn read() -> Result<(String, Vec<String>), &'static str> {
     let reply = request("CAPS")?;
     let mut fields = reply.split_whitespace();
@@ -51,4 +59,22 @@ pub fn apply(target: &str) -> Result<(), &'static str> {
     } else {
         Err("oemModeFailed")
     }
+}
+
+pub fn pwm(mode: &str) -> Option<std::collections::BTreeMap<u8, f64>> {
+    let reply = request("COOLING").ok()?;
+    let mut fields = reply.split_whitespace();
+    if fields.next()? != mode {
+        return None;
+    }
+    let mut channels = std::collections::BTreeMap::new();
+    for pair in fields {
+        let (id, raw) = pair.split_once(':')?;
+        let id = id.parse::<u8>().ok()?;
+        let raw = raw.parse::<u8>().ok()?;
+        if id == 0 || raw > 200 || channels.insert(id, f64::from(raw) / 2.).is_some() {
+            return None;
+        }
+    }
+    Some(channels)
 }

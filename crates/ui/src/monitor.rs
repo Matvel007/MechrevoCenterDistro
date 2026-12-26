@@ -31,13 +31,23 @@ impl Reader {
         let slot = self.0.clone();
         glib::MainContext::default().spawn_local(async move {
             let result = gio::spawn_blocking(move || {
-                let mut data = serde_json::json!(sampler.snapshot());
+                let mut snapshot = sampler.snapshot();
+                if snapshot.pwm.is_none()
+                    && !snapshot.gpus.is_empty()
+                    && snapshot.gpus.iter().all(|g| g.temp.is_none())
+                {
+                    snapshot.controller_gpu_temp = super::oem::gpu_temperature().map(f64::from);
+                }
+                let mut data = serde_json::json!(snapshot);
                 if let Some(p) = super::profiles::Profiles::read() {
                     data["profile"] = serde_json::json!(p.active);
                     data["profiles"] = serde_json::json!(p.choices);
                 }
                 match super::oem::read() {
                     Ok((mode, choices)) => {
+                        if data["pwm"].is_null() {
+                            data["pwm"] = serde_json::json!(super::oem::pwm(&mode));
+                        }
                         data["oemMode"] = serde_json::json!(mode);
                         data["oemModes"] = serde_json::json!(choices);
                     }

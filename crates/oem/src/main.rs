@@ -18,6 +18,14 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
         return "ERR unverified".into();
     };
     match request {
+        "GPU_TEMP" => match ec.gpu_temperature() {
+            Some(celsius) => format!("OK {celsius}"),
+            None => "ERR unavailable".into(),
+        },
+        "COOLING" => match ec.cooling() {
+            Ok(snapshot) => format!("OK {snapshot}"),
+            Err(_) => "ERR unavailable".into(),
+        },
         "GET" => match ec.read() {
             Ok(mode) => format!("OK {mode}"),
             Err(_) => "ERR unavailable".into(),

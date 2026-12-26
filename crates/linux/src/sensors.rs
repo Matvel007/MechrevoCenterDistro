@@ -1,11 +1,17 @@
 use crate::{entries, name, number, text};
 use serde::Serialize;
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug, Serialize)]
 pub struct Fan {
     pub label: String,
     pub rpm: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FanControl {
+    pub label: String,
+    pub mode: &'static str,
 }
 
 fn fan_rpm(dir: &Path, key: &str) -> Option<u64> {
@@ -36,9 +42,20 @@ pub fn temperature(path: &Path) -> Option<f64> {
         .contains(&raw)
         .then_some(raw as f64 / 1000.)
 }
-pub fn scan(root: &Path) -> (Option<f64>, Vec<Fan>) {
+pub struct Readings {
+    pub cpu: Option<f64>,
+    pub controller_gpu_temp: Option<f64>,
+    pub fans: Vec<Fan>,
+    pub fan_controls: Vec<FanControl>,
+    pub pwm: Option<BTreeMap<u32, f64>>,
+}
+
+pub fn scan(root: &Path) -> Readings {
     let mut temps = vec![];
     let mut fans = vec![];
+    let mut fan_controls = vec![];
+    let mut pwm = None;
+    let mut controller_gpu_temp = None;
     for dir in entries(&root.join("sys/class/hwmon")) {
         let Some(chip) = text(dir.join("name")) else {
             continue;
@@ -61,16 +78,74 @@ pub fn scan(root: &Path) -> (Option<f64>, Vec<Fan>) {
                 }
             }
         }
+        // uniwill-acpi exports the same channels as INOU, already scaled to 0..255.
+        // Never merge channel numbers across controllers or fall back to MMIO
+        // when the kernel owns the device (including while suspended).
+        let native = chip == "uniwill";
+        let duplicate = native && pwm.replace(BTreeMap::new()).is_some();
+        if duplicate {
+            controller_gpu_temp = None;
+        }
         if text(dir.join("device/power/runtime_status"))
             .is_some_and(|v| v != "active" && v != "unsupported")
         {
             continue;
+        }
+        if native && !duplicate {
+            let mut labels = channels(&dir, "temp")
+                .into_iter()
+                .filter(|key| text(dir.join(format!("{key}_label"))).as_deref() == Some("GPU"));
+            if let Some(key) = labels.next().filter(|_| labels.next().is_none()) {
+                controller_gpu_temp =
+                    temperature(&dir.join(format!("{key}_input"))).filter(|v| *v > 0.);
+            }
+        }
+        let mut values = BTreeMap::new();
+        for path in entries(&dir) {
+            let Some(pwm_key) = name(&path).strip_prefix("pwm") else {
+                continue;
+            };
+            let channel = pwm_key.strip_suffix("_enable").unwrap_or(pwm_key);
+            let Some(id) = channel.parse::<u32>().ok().filter(|&n| n > 0) else {
+                continue;
+            };
+            if channel != pwm_key {
+                // Linux ABI testing/sysfs-class-hwmon: pwmY_enable, not pwmY_mode.
+                // A manual setting does not identify which program owns the fan.
+                let mode = match number(&path).and_then(|v| u8::try_from(v).ok()) {
+                    Some(0) => "fanUnregulated",
+                    Some(1) => "fanManual",
+                    Some(2..) => "auto",
+                    None => "unknown",
+                };
+                fan_controls.push(FanControl {
+                    label: format!("{chip} · {} · pwm{id}", name(&dir)),
+                    mode,
+                });
+            } else if native && !duplicate {
+                if let Some(raw) = number(path).filter(|&v| v <= 255) {
+                    values.insert(id, raw as f64 * 100. / 255.);
+                }
+            }
+        }
+        if native && !duplicate {
+            pwm = Some(values);
         }
         for key in channels(&dir, "fan") {
             let label = text(dir.join(format!("{key}_label"))).unwrap_or_else(|| key.clone());
             fans.push(Fan {
                 label: format!("{chip} · {label}"),
                 rpm: fan_rpm(&dir, &key),
+            });
+        }
+    }
+    // ACPI _FST provides RPM; thermal cooling_device*/cur_state does not.
+    for dir in entries(&root.join("sys/bus/acpi/devices")) {
+        let path = dir.join("fan_speed_rpm");
+        if path.is_file() {
+            fans.push(Fan {
+                label: format!("ACPI · {}", name(&dir)),
+                rpm: number(path).filter(|&v| v < u32::MAX as u64),
             });
         }
     }
@@ -92,7 +167,13 @@ pub fn scan(root: &Path) -> (Option<f64>, Vec<Fan>) {
         .into_iter()
         .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
         .map(|(_, t)| t);
-    (cpu, fans)
+    Readings {
+        cpu,
+        controller_gpu_temp,
+        fans,
+        pwm,
+        fan_controls,
+    }
 }
 pub fn gpu_temperature(device: &Path) -> Option<f64> {
     for dir in entries(&device.join("hwmon")) {

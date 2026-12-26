@@ -19,6 +19,7 @@ const locale = app.locale || navigator.language;
 const prefs = {
   lang: /^ru/i.test(locale) ? "ru" : /^zh/i.test(locale) ? "zh-CN" : "en",
   motion: true,
+  coolingTab: "auto",
   interval: 2,
   startup: false,
   tray: false,
@@ -31,6 +32,7 @@ const prefs = {
 for (const [k, allowed] of Object.entries({
   lang: Object.keys(languages),
   motion: [true, false],
+  coolingTab: ["auto", "curve"],
   interval: [1, 2, 5],
   startup: [true, false],
   tray: [true, false],
@@ -93,7 +95,6 @@ const processors = ["cpu", "gpu"],
   coolTabs = ["curve", "auto"];
 let page = "home",
   previous = "home",
-  coolMode = "curve",
   generalTab = "display",
   batteryTab = "overview";
 const label = (id) => t(id === "intensity" ? "brightness" : id);
@@ -116,14 +117,19 @@ const glyphs = {
   lock: "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5Z",
 };
 const icon = (k) => svg(glyphs[k], "glyph");
-const tileIcons = [
-  `<svg viewBox="0 0 44 44"><path d="M5 33A19 19 0 1 1 39 33Z M7 22H10 M12 11L14 14 M22 7V11 M34 11L32 14 M34 22H37"/><path class="needle" d="M20 29L22 14L24 29Z"/></svg>`,
-  app.art.fan,
-  `<svg viewBox="0 0 44 44"><path d="M15 10H7Q3 10 3 14V30Q3 34 7 34H17 M29 10H33Q37 10 37 14V30Q37 34 33 34H25 M41 19V25"/><path class="flash" d="M25 3L12 24H21L18 41L32 19H22Z"/></svg>`,
-  `<svg viewBox="0 0 44 44"><path d="M8 5H36Q41 5 41 10V27Q41 31 37 31H7Q3 31 3 27V10Q3 5 8 5Z M22 31V38 M13 38H31 M4 25H40"/><path class="scan" d="M7 8H37"/></svg>`,
-  app.art.light,
-  app.art.system,
-];
+const tileIcons = {
+  general: svg(glyphs.settings),
+  perf: `<svg viewBox="0 0 44 44"><path d="M8 5H36Q41 5 41 10V27Q41 31 37 31H7Q3 31 3 27V10Q3 5 8 5Z M22 31V38 M13 38H31 M4 25H40"/><path class="scan" d="M7 8H37"/></svg>`,
+  cool: app.art.fan,
+  power: `<svg viewBox="0 0 44 44"><path d="M15 10H7Q3 10 3 14V30Q3 34 7 34H17 M29 10H33Q37 10 37 14V30Q37 34 33 34H25 M41 19V25"/><path class="flash" d="M25 3L12 24H21L18 41L32 19H22Z"/></svg>`,
+  light: app.art.light,
+  system: app.art.system,
+};
+const profileIcons = {
+  eco: tileIcons.power,
+  balanced: svg(glyphs.balanced),
+  turbo: `<svg viewBox="0 0 44 44"><path d="M5 33A19 19 0 1 1 39 33Z M7 22H10 M12 11L14 14 M22 7V11 M34 11L32 14 M34 22H37"/><path class="needle" d="M20 29L22 14L24 29Z"/></svg>`,
+};
 const logo =
   '<svg class="logo" viewBox="129 55 242 280"><path fill="currentColor" d="M250 55L129 125V265L138 270L222 222V188L355 113Z M250 335L371 265V125L362 120L278 168V202L145 277Z"/></svg>';
 const btn = (key, content = t(key), cls = "") =>
@@ -185,7 +191,7 @@ function profileCards() {
   return grid(
     ...choices.map((id) => {
       const key = { "power-saver": "eco", balanced: "balanced", performance: "turbo" }[id];
-      return `<button class="card" data-profile="${id}" aria-pressed="${data.profile === id}" ${changingProfile ? "disabled" : ""}><div class="symbol">${tileIcons[{ eco: 2, balanced: 5, turbo: 0 }[key]]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(key + "Info")}</p></div></button>`;
+      return `<button class="card" data-profile="${id}" aria-pressed="${data.profile === id}" ${changingProfile ? "disabled" : ""}><div class="symbol">${profileIcons[key]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(key + "Info")}</p></div></button>`;
     }),
   );
 }
@@ -198,7 +204,7 @@ function oemCards() {
     ...choices.map((id) => {
       const key = { "power-saver": "eco", balanced: "balanced", performance: "turbo" }[id];
       const locked = !writable.includes(id);
-      return `<button class="card" data-oem="${id}" aria-pressed="${data.oemMode === id}" ${locked || changingProfile ? "disabled" : ""}><div class="symbol">${tileIcons[{ eco: 2, balanced: 5, turbo: 0 }[key]]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(locked ? "oemReadOnly" : key + "Info")}</p></div></button>`;
+      return `<button class="card" data-oem="${id}" aria-pressed="${data.oemMode === id}" ${locked || changingProfile ? "disabled" : ""}><div class="symbol">${profileIcons[key]}</div><div><strong>${t(key === "turbo" ? "perf" : key)}</strong><p>${t(locked ? "oemReadOnly" : key + "Info")}</p></div></button>`;
     }),
     `<button class="card locked" disabled>${icon("lock")}<div><strong>${t("customMode")}</strong><p>${t("customModeInfo")}</p></div></button>`,
   );
@@ -218,19 +224,23 @@ function oemModeDone(key) {
 }
 function home() {
   return `<div class="hero">${app.art.track}<div class="art">${app.art.laptop}</div>${live("identity", "identity")}</div>
-  <div class="tiles">${categories.map((k, i) => btn(k, `<span class="blade"><span class="symbol ${k}">${tileIcons[i]}</span><strong>${t(k)}</strong>${icon("arrow")}</span>`, "tile")).join("")}</div>`;
+  <div class="tiles">${categories.map(k => btn(k, `<span class="blade"><span class="symbol ${k}">${tileIcons[k]}</span><strong>${t(k)}</strong>${icon("arrow")}</span>`, "tile")).join("")}</div>`;
 }
 const bars = (n) => `<div class="bar"><i style="width:${n}%"></i></div>`;
-function chart(i, mini = false) {
+function chart(i, mini = false, series = "load") {
   const time = historyPoints.at(-1)?.time;
-  const points = historyPoints.slice(historyPoints.findLastIndex((p) => p.load[i] == null) + 1);
+  const points = historyPoints.slice(historyPoints.findLastIndex((p) =>
+    p[series]?.[i] == null || (series === "pwm" && (p.mode !== data.oemMode || p.online !== data.power.online))) + 1);
   if (points.length < 2) return "";
   const x = (p) => 320 - ((time - p.time) * 320) / 60000;
-  const d = points.map((p) => `${x(p)},${60 - p.load[i] * 0.6}`).join(" ");
+  const spark = mini && series === "load";
+  const ceiling = spark ? Math.ceil(Math.max(10, ...points.map(p => p.load[i])) / 10) * 10 : 100;
+  const d = points.map((p) => `${x(p)},${60 - p[series][i] * 60 / ceiling}`).join(" ");
   return `<svg viewBox="0 0 320 60" preserveAspectRatio="none" class="trace">
+ ${spark ? `<title>${t("load")}: ${percent(points.at(-1).load[i])} · ${t("loadScale",ceiling)}</title>` : ""}
  ${mini ? "" : `<defs><linearGradient id="a${i}" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".38"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs><polygon points="${x(points[0])},60 ${d} 320,60" fill="url(#a${i})"/>`}<polyline vector-effect="non-scaling-stroke" points="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
 }
-function performance() {
+function performanceView() {
   return grid(
     panel(h("oemMode") + live("oemCards") + `<p>${t("oemModeInfo")}</p>`),
     panel(h("cpuLoad") + live("loadView")),
@@ -279,7 +289,7 @@ function cooling() {
     return grid(
       `<div class="rotor">${app.art.fan}</div>`,
       panel(
-        h("autoTitle") + `<p>${t("notice")}</p>` + live("fanRows") + btn("curve", t("curveTitle"), "primary"),
+        h("autoTitle") + live("fanControl") + live("pwmRows") + live("fanRows") + btn("curve", t("curveTitle"), "primary"),
       ),
     );
   return curveEditor();
@@ -615,7 +625,7 @@ function showLog() {
 }
 const views = {
   home,
-  mode: performance,
+  mode: performanceView,
   spc: spcView,
   cpu: () => processor(0),
   gpu: () => processor(1),
@@ -639,9 +649,12 @@ function go(id) {
     id = "general";
   }
   if (id === "perf") id = "mode";
-  if (id === "cool") id = coolMode;
+  if (id === "cool") id = prefs.coolingTab;
   if (!views[id]) return;
-  if (coolTabs.includes(id)) coolMode = id;
+  if (coolTabs.includes(id) && prefs.coolingTab !== id) {
+    prefs.coolingTab = id;
+    send("save:" + JSON.stringify(prefs));
+  }
   if (
     ["search", "console", "settings", "report"].includes(id) &&
     !["search", "console", "settings", "report"].includes(page)
@@ -724,13 +737,18 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const { key, value, toggle, action } = b.dataset;
   if (page === "curve") {
+    if (b.dataset.preset && !editingCurve()) {
+      curvePreset = b.dataset.preset;
+      followCurve(true);
+      return;
+    }
     if (b.dataset.channel) {
       channel = b.dataset.channel;
       selected = 0;
       render();
       return;
     }
-    if (b.hasAttribute("data-point")) return selectPoint(b);
+    if (b.hasAttribute("data-point")) return selectPoint(+b.dataset.point);
     if (action && curveAction(action) !== false) return;
   }
   if (b.dataset.charge) return editCharge(+b.dataset.pack, b.dataset.charge);
@@ -801,6 +819,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("input", (e) => {
+  if (e.target.id === "curvePicker") return selectPoint(+e.target.value);
   const el = e.target,
     k = el.dataset.key;
   if (el.closest(".curveFields")) {
@@ -850,11 +869,13 @@ function logPoint(b) {
 main.onpointerdown = (e) => {
   const b = e.target.closest("[data-point]");
   if (!b) return;
-  selectPoint(b);
+  selectPoint(+b.dataset.point);
+  const {up,duty} = levels()[selected];
   b.setPointerCapture(e.pointerId);
   b.onpointermove = (ev) => {
     const rect = b.parentElement.getBoundingClientRect();
-    pointValue(b, ((rect.bottom - ev.clientY) * 100) / rect.height);
+    pointValue(b, duty + (e.clientY-ev.clientY)*100/rect.height,
+      up + (ev.clientX-e.clientX)*b.parentElement.dataset.max/rect.width);
   };
   b.onlostpointercapture = () => {
     b.onpointermove = null;
@@ -876,9 +897,11 @@ document.onkeydown = (e) => {
     go("search");
   }
   if (e.key === "Enter" && e.target.type === "search") $(".result")?.click();
-  if (e.target.matches("[data-point]") && ["ArrowUp", "ArrowDown"].includes(e.key)) {
+  if (e.target.matches("[data-point]") && ["ArrowUp", "ArrowDown","ArrowLeft","ArrowRight"].includes(e.key)) {
     e.preventDefault();
-    pointValue(e.target, +e.target.getAttribute("aria-valuenow") + (e.key === "ArrowUp" ? 1 : -1));
+    const p = levels()[+e.target.dataset.point];
+    pointValue(e.target, p.duty + (e.key === "ArrowUp") - (e.key === "ArrowDown"),
+      p.up + (e.key === "ArrowRight") - (e.key === "ArrowLeft"));
     logPoint(e.target);
   }
 };

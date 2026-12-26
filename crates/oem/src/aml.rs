@@ -6,6 +6,8 @@
 pub struct Layout {
     pub base: u64,
     pub offset: u64,
+    pub pwm: Vec<(u8, u64)>,
+    pub gpu_temp: Option<u64>,
     pub writable: Vec<&'static str>,
 }
 
@@ -61,11 +63,19 @@ fn package(mut bytes: &[u8]) -> Option<&[u8]> {
     bytes.get(..count.checked_sub(start - bytes.len())?)
 }
 
-fn mode_offset(mut fields: &[u8], size: u64) -> Option<u64> {
+struct ModeFields {
+    offset: u64,
+    pwm: Vec<(u8, u64)>,
+    gpu_temp: Option<u64>,
+}
+fn mode_offset(mut fields: &[u8], size: u64) -> Option<ModeFields> {
     let mut bit = 0u64;
     let mut turbo = None;
     let mut quiet = None;
     let mut occupied = Vec::new();
+    let mut fans = Vec::new();
+    let mut gpu_temp = None;
+    let mut seen_gpu = false;
     while !fields.is_empty() {
         let name = match fields[0] {
             0 => take(&mut fields, 1)?,
@@ -76,6 +86,17 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<u64> {
         let end = bit.checked_add(width)?;
         if width == 0 || end > size.checked_mul(8)? {
             return None;
+        }
+        // Linux uniwill-acpi.c: EC_ADDR_PWM_1/2. Recognize each channel
+        // separately by its fan field in the corresponding INOU register map.
+        match (name, bit / 8, bit % 8, width) {
+            (b"VGAT", offset, alignment, bits) => {
+                gpu_temp = (!seen_gpu && alignment == 0 && bits == 8).then_some(offset);
+                seen_gpu = true;
+            }
+            (b"FFAN", 0x460, 0, 4) => fans.push((1, 0x75b)),
+            (b"SDAN", 0x468, 0, 4) => fans.push((2, 0x75c)),
+            _ => (),
         }
         match name {
             b"TBME" if width == 1 && turbo.is_none() => turbo = Some(bit),
@@ -95,7 +116,18 @@ fn mode_offset(mut fields: &[u8], size: u64) -> Option<u64> {
     {
         return None;
     }
-    Some(byte)
+    fans.retain(|&(_, addr)| {
+        byte == 0x751
+            && addr < size
+            && !occupied
+                .iter()
+                .any(|&(first, last)| (first..=last).contains(&addr))
+    });
+    Some(ModeFields {
+        offset: byte,
+        pwm: fans,
+        gpu_temp,
+    })
 }
 
 // Require the byte accessors to use the same physical base as the field.
@@ -180,7 +212,11 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
     region = region.strip_prefix(b"\x08ECMS")?;
     let size = integer(&mut region)?;
     let field = package(region.strip_prefix(b"\x5b\x80ECMG\x00ECMAECMS\x5b\x81")?)?;
-    let offset = mode_offset(field.strip_prefix(b"ECMG\x11")?, size)?;
+    let ModeFields {
+        offset,
+        pwm,
+        gpu_temp,
+    } = mode_offset(field.strip_prefix(b"ECMG\x11")?, size)?;
     if base == 0 || !accessor(device, base, false) {
         return None;
     }
@@ -192,6 +228,8 @@ pub fn layout(table: &[u8]) -> Option<Layout> {
     Some(Layout {
         base,
         offset,
+        pwm,
+        gpu_temp,
         writable,
     })
 }
@@ -246,6 +284,23 @@ mod tests {
                 .writable
                 .is_empty());
         }
+    }
+
+    #[test]
+    fn gpu_sensor_requires_unique_aligned_byte() {
+        let fields = |bytes: &[u8]| mode_offset(bytes, 16).unwrap().gpu_temp;
+        assert_eq!(
+            fields(b"\x00\x18VGAT\x08\x00\x04TBME\x01\x00\x02UFME\x01"),
+            Some(3)
+        );
+        assert_eq!(
+            fields(b"VGAT\x08VGAT\x08\x00\x04TBME\x01\x00\x02UFME\x01"),
+            None
+        );
+        assert_eq!(
+            fields(b"\x00\x01VGAT\x08\x00\x0bTBME\x01\x00\x02UFME\x01"),
+            None
+        );
     }
 
     #[test]
