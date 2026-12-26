@@ -147,7 +147,7 @@ function curveEditor() {
     line(`<strong>${t("curvePresets")}</strong>`, `<span class="accent" id="curveStatus"></span>`) +
     presetButtons() +
     line(`<strong>↑ ${t("curveAxis")}</strong>`,`<small>${t("drag")}</small>`,"axisTitle") + graph() +
-    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}</div>` +
+    `<div class="curveActions">${btn("openCurve",t("openCurve"),"secondary")}${btn("reset")}${btn("saveCurve",t("saveCurve"),"primary")}${lockedButton("applyCurve")}</div>` +
     `<p><span data-live="curveMode" class="curveName">${curveMode()}</span> · ${t("curveLocalHint")}</p>`)}
     <div class="stack">${levels().length ? panel(`<div id="levelEditor">${levelEditor()}</div>`) : ""}
     ${panel(h("fans")+live("currentPwm")+live("fanRows")+lockedToggle("boost","unsupported"))}</div></div>`;

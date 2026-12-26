@@ -161,6 +161,7 @@
   <string id="curveStandard">Standard template</string>
   <string id="pwmChannel">Measured PWM · channel {n}</string>
   <string id="curveLocalHint">Saving the draft does not change fan speeds.</string>
+  <string id="applyCurve">Apply to controller</string>
   <string id="drag">Drag points or use ← ↑ ↓ →</string>
   <string id="reset">Reset</string>
   <string id="boost">Fan boost</string>

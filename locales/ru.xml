@@ -161,6 +161,7 @@
   <string id="curveStandard">Стандартный шаблон</string>
   <string id="pwmChannel">Замер ШИМ · канал {n}</string>
   <string id="curveLocalHint">Сохранение черновика не меняет скорость вентиляторов.</string>
+  <string id="applyCurve">Применить к контроллеру</string>
   <string id="drag">Перетаскивайте точки или нажимайте ← ↑ ↓ →</string>
   <string id="reset">Сбросить</string>
   <string id="boost">Максимальный обдув</string>
