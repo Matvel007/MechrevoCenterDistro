@@ -9,10 +9,10 @@ oem=$src/../../target/release/mechrevo-oem
 cargo build --locked --release --manifest-path "$src/../../Cargo.toml" --bin mechrevo-oem
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp "$src/holder.c" "$src/../../crates/oem/driver/mechrevo_inou.c" "$work/"
+cp "$src/holder.c" "$src/fan_writer.c" "$src/../../crates/oem/driver/mechrevo_inou.c" "$work/"
 cp "$src/recovery.c" "$src/../../crates/oem/driver/fan_guard.h" "$work/"
 cd "$work"
-echo 'obj-m := holder.o mechrevo_inou.o recovery.o' >Makefile
+echo 'obj-m := holder.o mechrevo_inou.o recovery.o fan_writer.o' >Makefile
 if grep -q '^CONFIG_CC_IS_CLANG=y' "$kdir/build/.config"; then export LLVM=1; fi
 make -s -C "$kdir/build" M="$work" W=1 modules
 iasl -p controller "$src/controller.asl"

@@ -57,7 +57,10 @@ for pass in 1 2; do
     rmmod holder
     echo "INOU-CYCLE-$pass-OK"
 done
+insmod /fan_writer.ko
 sh /recovery.sh
+echo 0 > /sys/class/misc/inou-fan-write/fault
+rmmod fan_writer
 trap - EXIT
 echo INOU-PASS
 poweroff -f

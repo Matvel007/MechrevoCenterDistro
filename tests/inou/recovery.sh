@@ -89,3 +89,23 @@ exec 3>&-
 check "$idle"
 rmmod recovery
 echo PM-OK
+
+writer=/sys/class/misc/inou-fan-write
+staged=$writer/staged
+active=$writer/active
+commit=$writer/commit
+fault=$writer/fault
+status=$writer/status
+dd if=/dev/zero of="$staged" bs=192 count=1 2>/dev/null
+echo 1 >"$commit"
+test "$(cat "$status")" = committed
+test "$(dd if="$active" bs=192 count=1 2>/dev/null | wc -c)" = 192
+echo WRITER-COMMIT-OK
+cp "$active" /writer-before
+printf '\377' | dd of="$staged" bs=1 seek=37 conv=notrunc 2>/dev/null
+echo 1 >"$fault"
+if echo 1 >"$commit" 2>/dev/null; then exit 1; fi
+test "$(cat "$status")" = rollback
+cmp "$active" /writer-before
+echo 0 >"$fault"
+echo WRITER-READBACK-ROLLBACK-OK
