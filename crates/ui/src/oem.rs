@@ -4,21 +4,7 @@ use std::{
     time::Duration,
 };
 
-fn request(command: &str) -> Result<String, &'static str> {
-    let mut stream =
-        UnixStream::connect("/run/mechrevo/oem.sock").map_err(|_| "oemModeUnavailable")?;
-    let timeout = Some(Duration::from_secs(15));
-    stream
-        .set_read_timeout(timeout)
-        .map_err(|_| "oemModeFailed")?;
-    stream
-        .set_write_timeout(timeout)
-        .map_err(|_| "oemModeFailed")?;
-    writeln!(stream, "{command}").map_err(|_| "oemModeFailed")?;
-    let mut reply = String::new();
-    BufReader::new(stream.take(128))
-        .read_line(&mut reply)
-        .map_err(|_| "oemModeFailed")?;
+fn parse_reply(reply: &str) -> Result<String, &'static str> {
     match reply.strip_suffix('\n') {
         Some("ERR unverified") => Err("oemUnverified"),
         Some("ERR unavailable") => Err("oemReadFailed"),
@@ -32,6 +18,24 @@ fn request(command: &str) -> Result<String, &'static str> {
         Some(s) if s.starts_with("OK ") => Ok(s[3..].to_owned()),
         _ => Err("oemModeFailed"),
     }
+}
+
+fn request(command: &str) -> Result<String, &'static str> {
+    let mut stream =
+        UnixStream::connect("/run/mechrevo/oem.sock").map_err(|_| "oemModeUnavailable")?;
+    let timeout = Some(Duration::from_secs(15));
+    stream
+        .set_read_timeout(timeout)
+        .map_err(|_| "oemModeFailed")?;
+    stream
+        .set_write_timeout(timeout)
+        .map_err(|_| "oemModeFailed")?;
+    writeln!(stream, "{command}").map_err(|_| "oemModeFailed")?;
+    let mut reply = String::new();
+    BufReader::new(stream.take(4096))
+        .read_line(&mut reply)
+        .map_err(|_| "oemModeFailed")?;
+    parse_reply(&reply)
 }
 
 fn known(mode: &str) -> bool {
@@ -109,5 +113,20 @@ pub fn restore_fan_auto() -> Result<(), &'static str> {
         Ok(())
     } else {
         Err("fanRestoreFailed")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_reply;
+
+    #[test]
+    fn accepts_full_length_fan_caps_reply() {
+        let status = "OK mode=balanced universal=true split=false enabled=false \
+                      v2_new=false v3=true v3_5=false write=enabled \
+                      reason=verifiedTransport\n";
+        assert_eq!(status.len(), 129);
+        assert_eq!(parse_reply(status).unwrap(), &status[3..status.len() - 1]);
+        assert_eq!(parse_reply("OK truncated"), Err("oemModeFailed"));
     }
 }
