@@ -47,12 +47,18 @@ fn answer(controller: Option<&Controller>, request: &str) -> String {
             Err(_) => "ERR unavailable".into(),
         },
         _ if request.starts_with("FAN_APPLY ") => {
-            match request
-                .strip_prefix("FAN_APPLY ")
-                .and_then(|json| fan::validate(json).err())
-            {
-                Some(reason) => format!("ERR {reason}"),
-                None => "ERR fanWriteUnverified".into(),
+            let Some(json) = request.strip_prefix("FAN_APPLY ") else {
+                return "ERR fanCurveInvalid".into();
+            };
+            if !ec.fan_writer_available() {
+                return "ERR fanWriteUnverified".into();
+            }
+            match fan::encode(json) {
+                Ok(table) => match ec.apply_fan_table(&table) {
+                    Ok(()) => "OK applied".into(),
+                    Err(_) => "ERR fanWriteFailed".into(),
+                },
+                Err(reason) => format!("ERR {reason}"),
             }
         }
         _ => match request.strip_prefix("APPLY ") {

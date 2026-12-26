@@ -56,7 +56,8 @@ pub fn encode(json: &str) -> Result<[u8; TABLE_BYTES], &'static str> {
     Ok(table)
 }
 
-pub fn validate(json: &str) -> Result<(), &'static str> {
+#[cfg(test)]
+fn validate(json: &str) -> Result<(), &'static str> {
     match encode(json) {
         Ok(_) => Err("fanWriteUnverified"),
         Err(error) => Err(error),
