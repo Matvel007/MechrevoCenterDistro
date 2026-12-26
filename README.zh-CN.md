@@ -38,7 +38,7 @@ Debian、Ubuntu 和 Fedora 用户请从[发布页面](https://github.com/Matvel0
 
 | 系统 | 安装命令 |
 |---|---|
-| Arch Linux / CachyOS | 发布到 AUR 后可用 · `yay -S mechrevocenterdistro` |
+| Arch Linux / CachyOS | [AUR](https://aur.archlinux.org/packages/mechrevocenterdistro) · `yay -S mechrevocenterdistro` |
 | Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |

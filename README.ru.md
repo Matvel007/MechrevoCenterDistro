@@ -38,7 +38,7 @@
 
 | Система | Установка |
 |---|---|
-| Arch Linux / CachyOS | После публикации в AUR · `yay -S mechrevocenterdistro` |
+| Arch Linux / CachyOS | [AUR](https://aur.archlinux.org/packages/mechrevocenterdistro) · `yay -S mechrevocenterdistro` |
 | Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
 | Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
