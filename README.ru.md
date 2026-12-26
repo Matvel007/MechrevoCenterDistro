@@ -7,7 +7,6 @@
 <p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
-  <a href="TECHNICAL.ru.md"><img src="https://img.shields.io/badge/Техническое_руководство-00796B" alt="Техническое руководство"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Лицензия-MIT-00796B" alt="Лицензия MIT"></a>
 </p>
 
@@ -33,7 +32,18 @@
 - **Экранная индикация (OSD)** — переключайте фирменные режимы производительности (OEM) отдельной кнопкой на корпусе. Всплывающий индикатор покажет новый режим даже при закрытом окне приложения.
 - **Расширенные настройки BIOS** — можно показать или скрыть раздел *CPU Advanced Performance Settings*. Изменение вступит в силу после перезагрузки.
 
-Нажмите **Ctrl+K**, чтобы найти настройку. Доступные функции зависят от ноутбука, драйверов и рабочего окружения.
+## Установка
+
+Скачайте пакет для своей системы из [релизов](https://github.com/Matvel007/MechrevoCenterDistro/releases) и выполните команду в папке загрузки.
+
+| Система | Установка |
+|---|---|
+| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
+| Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
+| Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
+
+Для фирменных функций нужны совместимый ноутбук, заголовочные файлы ядра и драйвер INOU. Настройка описана в релизе. При сбое откройте **Консоль → Экспорт диагностики**.
 
 ---
 

@@ -7,7 +7,6 @@
 <p align="center">
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
-  <a href="TECHNICAL.md"><img src="https://img.shields.io/badge/Technical_guide-00796B" alt="Technical guide"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00796B" alt="License: MIT"></a>
 </p>
 
@@ -33,7 +32,18 @@ Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux ·
 - **On-screen display (OSD)** — press the dedicated button on the chassis to switch OEM performance modes. A pop-up shows the new mode even when the main window is closed.
 - **Advanced BIOS settings** — show or hide the *CPU Advanced Performance Settings* menu in the BIOS after a reboot.
 
-Press **Ctrl+K** to find a setting. Available controls depend on your laptop, drivers and desktop environment.
+## Installation
+
+Download the package for your system from [Releases](https://github.com/Matvel007/MechrevoCenterDistro/releases) and run the matching command in the download folder.
+
+| System | Install |
+|---|---|
+| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
+| Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
+| Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
+
+OEM controls require a compatible laptop, matching kernel headers and the INOU driver. See the release notes for setup. To report a problem, use **Console → Export diagnostics**.
 
 ---
 

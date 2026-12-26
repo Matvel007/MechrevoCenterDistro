@@ -7,7 +7,6 @@
 <p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
-  <a href="TECHNICAL.zh-CN.md"><img src="https://img.shields.io/badge/技术指南-00796B" alt="技术指南"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
 </p>
 
@@ -33,7 +32,18 @@
 - **屏幕提示（OSD）** — 按下机身上的专用按键切换厂商预设的性能模式（OEM）时，屏幕会弹出提示，显示当前模式。关闭主窗口后仍可使用。
 - **BIOS 高级设置** — 可显示或隐藏 BIOS 中的 *CPU Advanced Performance Settings*（CPU 高级性能设置）菜单，重启后生效。
 
-按 **Ctrl+K** 搜索设置。可用功能取决于笔记本型号、驱动程序和桌面环境。
+## 安装
+
+从[发布页面](https://github.com/Matvel007/MechrevoCenterDistro/releases)下载适用于当前系统的软件包，在下载目录中运行对应命令。
+
+| 系统 | 安装命令 |
+|---|---|
+| Arch Linux / CachyOS | `sudo pacman -U ./mechrevocenterdistro-*.pkg.tar.zst` |
+| Debian 13 | `sudo apt install ./mechrevocenterdistro_*_debian13_amd64.deb` |
+| Ubuntu 24.04 | `sudo apt install ./mechrevocenterdistro_*_ubuntu24.04_amd64.deb` |
+| Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
+
+厂商专属功能需要兼容的机型、与内核匹配的头文件和 INOU 驱动。设置方法见发行说明。遇到问题时，可在**控制台 → 导出诊断信息**中收集日志。
 
 ---
 

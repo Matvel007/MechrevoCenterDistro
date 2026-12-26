@@ -22,8 +22,14 @@ mkdir -p "$out"
 work=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 stage="$work/image"
+if [ "${1:-}" = --stage ]; then
+    stage=${2:?missing package directory}
+    test -d "$stage" && test "$stage" != / || exit 1
+fi
 id=io.github.Matvel007.MechrevoCenterDistro
-cargo build --locked --release --workspace --bins --target-dir target
+if [ "${1:-}" != --stage ]; then
+    cargo build --locked --release --workspace --bins --target-dir target
+fi
 install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm644 LICENSE "$stage/usr/share/licenses/mechrevocenterdistro/LICENSE"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
@@ -49,6 +55,7 @@ for mode in power-saver balanced performance; do
 done
 install -Dm644 packaging/charge.policy "$stage/usr/share/polkit-1/actions/$id.charge.policy"
 ./packaging/smoke-check.sh "$stage"
+if [ "${1:-}" = --stage ]; then exit 0; fi
 case "$format" in
     arch)
         cp packaging/PKGBUILD "$work/"

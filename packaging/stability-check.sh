@@ -27,17 +27,14 @@ require() { command -v "$1" >/dev/null 2>&1 || fail "missing command: $1"; }
 require "$timeout_cmd"
 test -x "$app" || fail "installed/user binary not found: $app (set MCD_APP to override)"
 
-run_app() {
-    XDG_STATE_HOME="$state" XDG_DATA_HOME="$data" XDG_CONFIG_HOME="$config" \
-        "$app" "$@"
-}
+export XDG_STATE_HOME="$state" XDG_DATA_HOME="$data" XDG_CONFIG_HOME="$config"
 
 echo "checking bounded startup and clean exit"
 "$timeout_cmd" --preserve-status 10s sh -c 'exec "$1" probe' sh "$app" \
     >"$work/probe.out" 2>"$work/probe.err" || fail "probe did not exit cleanly"
 
 echo "checking SIGTERM and repeat startup"
-run_app --stability-hold 30 >"$work/hold.out" 2>"$work/hold.err" &
+"$app" --stability-hold 30 >"$work/hold.out" 2>"$work/hold.err" &
 pid=$!
 sleep 0.2
 kill -TERM "$pid"
@@ -48,15 +45,18 @@ else
     [ "$code" -eq 143 ] || fail "SIGTERM exit status was $code"
 fi
 unset pid
-run_app probe >/dev/null 2>"$work/repeat.err" || fail "repeat startup failed"
+"$timeout_cmd" 10s "$app" probe >/dev/null 2>"$work/repeat.err" || fail "repeat startup failed"
 
 echo "checking crash recovery and owned runtime artifacts"
-run_app --stability-hold 30 >"$work/crash.out" 2>"$work/crash.err" &
+"$app" --stability-hold 30 >"$work/crash.out" 2>"$work/crash.err" &
 pid=$!
 sleep 0.2
 kill -KILL "$pid"
-wait "$pid" 2>/dev/null || true
+code=0
+wait "$pid" 2>/dev/null || code=$?
 unset pid
+[ "$code" -eq 137 ] || fail "SIGKILL exit status was $code"
+"$timeout_cmd" 10s "$app" probe >/dev/null || fail "restart after SIGKILL failed"
 for artifact in "$state"/MechrevoCenterDistro/*.lock \
                 "$state"/MechrevoCenterDistro/*.pid \
                 "$state"/MechrevoCenterDistro/*.sock \
@@ -79,10 +79,13 @@ count=$(find "$logdir" -type f -name 'ui.jsonl*' | wc -l)
 
 echo "checking atomic user replacement and package hook dry-run"
 atomic="$work/atomic"
-printf old >"$atomic"
-printf new >"$atomic.new"
-mv "$atomic.new" "$atomic"
-[ "$(cat "$atomic")" = new ] || fail "atomic replacement failed"
+previous=${MCD_PREVIOUS_APP:-$app}
+for binary in "$previous" "$app" "$previous"; do
+    install -m755 "$binary" "$atomic.new"
+    mv "$atomic.new" "$atomic"
+    cmp "$binary" "$atomic"
+    "$timeout_cmd" 10s "$atomic" probe >/dev/null || fail "replacement startup failed"
+done
 MECHREVO_DKMS_DRY_RUN=1 "$root/packaging/dkms-helper.sh" install >/dev/null
 MECHREVO_DKMS_DRY_RUN=1 "$root/packaging/dkms-helper.sh" install >/dev/null
 MECHREVO_DKMS_DRY_RUN=1 "$root/packaging/dkms-helper.sh" remove >/dev/null

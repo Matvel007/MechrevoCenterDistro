@@ -2,11 +2,14 @@
 set -eu
 root=${1:?usage: smoke-check.sh STAGE}
 id=io.github.Matvel007.MechrevoCenterDistro
-test -x "$root/usr/bin/mechrevo"
+check_elf() {
+    test -x "$1"
+    test "$(od -An -tx1 -N4 "$1" | tr -d '[:space:]')" = 7f454c46
+}
+check_elf "$root/usr/bin/mechrevo"
 test -s "$root/usr/share/licenses/mechrevocenterdistro/LICENSE"
 for helper in charge mux camera oem oem-osd; do
-    test -x "$root/usr/lib/mechrevo/$helper"
-    file "$root/usr/lib/mechrevo/$helper" | grep -q ELF
+    check_elf "$root/usr/lib/mechrevo/$helper"
 done
 test -f "$root/usr/share/applications/$id.desktop"
 grep -q '^Exec=/usr/bin/mechrevo$' "$root/usr/share/applications/$id.desktop"
