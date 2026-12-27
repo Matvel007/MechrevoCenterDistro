@@ -42,6 +42,16 @@ install_driver() {
         return 0
     fi
     if dkms status -m "$name" -v "$version" -k "$kernel" | grep -q ': installed'; then
+        # Package upgrades replace /usr/src/...; force a rebuild so a new
+        # driver source is not hidden behind an existing DKMS record.
+        if ! dkms build --force -m "$name" -v "$version" -k "$kernel"; then
+            warn "DKMS could not rebuild $name/$version for $kernel; OEM hardware controls remain disabled."
+            return 0
+        fi
+        if ! dkms install --force -m "$name" -v "$version" -k "$kernel"; then
+            warn "DKMS could not reinstall $name/$version for $kernel; OEM hardware controls remain disabled."
+            return 0
+        fi
         return 0
     fi
     if ! dkms status -m "$name" -v "$version" -k "$kernel" | grep -q ': built' &&

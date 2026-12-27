@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// INOU transport. Read-only by default; guarded FAN_V3 writer is opt-in.
+// INOU transport. Read-only by default; guarded writers are opt-in.
 #include <linux/acpi.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/hex.h>
 #include <linux/hwmon.h>
 #include <linux/ioport.h>
+#include <linux/kstrtox.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/power_supply.h>
+#include <linux/slab.h>
 #include <linux/suspend.h>
+#include <linux/sysfs.h>
 #include <linux/uaccess.h>
 #include <linux/wmi.h>
+
+#include <acpi/battery.h>
 
 #include "fan_guard.h"
 
@@ -31,12 +37,16 @@ enum {
 	POWER_726 = 0x726,
 	CUSTOM_727 = 0x727,
 	AP_OEM = 0x741,
+	CHARGE_GATE = 0x742,
 	FEATURE_748 = 0x748,
 	MODE = 0x751,
 	PWM1 = 0x75b,
 	PWM2 = 0x75c,
+	CHARGE_ROMID = 0x770,
 	FAN_VERSION = 0x782,
 	FAN_CTRL = 0x78e,
+	CHARGE_LIMIT = 0x7b9,
+	CHARGE_STATE = 0x7c3,
 	SPLIT = 0x7c5,
 	ENABLE = 0x7c6,
 	FAN_CURVE_7C7 = 0x7c7,
@@ -44,12 +54,32 @@ enum {
 
 #define FAN_TABLE_SIZE 0x60
 #define FAN_TIMEOUT_MS 5000
+#define CHARGE_GATE_ON BIT(2)
+#define CHARGE_LIMIT_MASK 0x7f
+#define CHARGE_REACHED BIT(7)
+#define CHARGE_STATE_ON 0x04
+#define CHARGE_STATE_ORIG 0x07
+#define CHARGE_ROMID_ORIG 0xff
+
+struct inou_battery {
+	struct list_head head;
+	struct power_supply *battery;
+};
 
 struct inou {
 	struct mutex lock;
 	struct resource *mem;
 	struct device *dev;
 	struct fan_guard guard;
+	struct device_attribute charge_attr;
+	struct acpi_battery_hook charge_hook;
+	struct mutex charge_batteries_lock;
+	struct list_head charge_batteries;
+	u8 charge_state_orig;
+	u8 charge_limit_orig;
+	u8 charge_threshold;
+	bool charge_supported;
+	bool charge_active;
 	u8 staged[FAN_TABLE_SIZE];
 	u8 factory[FAN_TABLE_SIZE];
 	bool staged_valid;
@@ -100,7 +130,7 @@ static int read_locked(struct device *dev, u16 offset)
 	return value;
 }
 
-static int write_locked(struct device *dev, u16 offset, u8 value)
+static int write_ec_locked(struct device *dev, u16 offset, u8 value)
 {
 	struct inou *ec = dev_get_drvdata(dev);
 	union acpi_object args[2] = {
@@ -109,13 +139,20 @@ static int write_locked(struct device *dev, u16 offset, u8 value)
 	};
 	struct acpi_object_list list = { .count = ARRAY_SIZE(args), .pointer = args };
 
-	if (!allow_write || offset >= resource_size(ec->mem))
+	if (offset >= resource_size(ec->mem))
 		return -EPERM;
 	lockdep_assert_held(&ec->lock);
 	if (ACPI_FAILURE(acpi_evaluate_object(ACPI_HANDLE(dev), "ECRW", &list, NULL)))
 		return -EIO;
 	usleep_range(6000, 12000);
 	return 0;
+}
+
+static int write_locked(struct device *dev, u16 offset, u8 value)
+{
+	if (!allow_write)
+		return -EPERM;
+	return write_ec_locked(dev, offset, value);
 }
 
 static ssize_t read_byte(struct device *dev, u16 offset, char *buf)
@@ -1160,6 +1197,339 @@ static struct miscdevice fan_misc = {
 	.mode = 0600,
 };
 
+/* Verified INOU charge-limit protocol: the live threshold alone is ignored
+ * until the platform state byte is temporarily moved from its original value
+ * to 0x04. The gate bit is the EC's acknowledgement, not a write target.
+ * Every step is guarded by a readback and rolled back on failure.
+ */
+static int charge_write_state_locked(struct inou *ec, u8 state)
+{
+	int ret;
+
+	lockdep_assert_held(&ec->lock);
+	ret = write_ec_locked(ec->dev, CHARGE_STATE, state);
+	if (ret)
+		return ret;
+	ret = read_locked(ec->dev, CHARGE_STATE);
+	if (ret < 0)
+		return ret;
+	return ret == state ? 0 : -EIO;
+}
+
+static int charge_wait_gate_locked(struct inou *ec, bool enabled)
+{
+	int i, gate;
+
+	lockdep_assert_held(&ec->lock);
+	for (i = 0; i < 100; i++) {
+		gate = read_locked(ec->dev, CHARGE_GATE);
+		if (gate < 0)
+			return gate;
+		if (!!(gate & CHARGE_GATE_ON) == enabled)
+			return 0;
+		msleep(50);
+	}
+	return -ETIMEDOUT;
+}
+
+static void charge_rollback_locked(struct inou *ec, u8 ctrl)
+{
+	int ret;
+
+	lockdep_assert_held(&ec->lock);
+	ret = write_ec_locked(ec->dev, CHARGE_STATE, ec->charge_state_orig);
+	if (ret)
+		dev_warn(ec->dev, "charge gate rollback failed: %d\n", ret);
+	ret = write_ec_locked(ec->dev, CHARGE_LIMIT, ctrl);
+	if (ret)
+		dev_warn(ec->dev, "charge limit rollback failed: %d\n", ret);
+}
+
+static int charge_set_locked(struct inou *ec, unsigned int value)
+{
+	int gate, state, ctrl, ret;
+	u8 old_ctrl, old_low;
+
+	lockdep_assert_held(&ec->lock);
+	if (!ec->charge_supported || value < 1 || value > 100)
+		return -EINVAL;
+
+	gate = read_locked(ec->dev, CHARGE_GATE);
+	state = read_locked(ec->dev, CHARGE_STATE);
+	ctrl = read_locked(ec->dev, CHARGE_LIMIT);
+	if (gate < 0 || state < 0 || ctrl < 0)
+		return -EIO;
+	old_ctrl = ctrl;
+	old_low = ctrl & CHARGE_LIMIT_MASK;
+	if (old_low > 100)
+		return -EIO;
+
+	if (gate & CHARGE_GATE_ON) {
+		if (!ec->charge_active || state != CHARGE_STATE_ON)
+			return -EBUSY;
+	} else {
+		if (state != ec->charge_state_orig)
+			return -EBUSY;
+		if (ec->charge_active)
+			ec->charge_active = false;
+	}
+
+	if (value == 100) {
+		if (ec->charge_active) {
+			ret = charge_write_state_locked(ec, ec->charge_state_orig);
+			if (ret)
+				return ret;
+			ret = charge_wait_gate_locked(ec, false);
+			if (ret)
+				return ret;
+		}
+		ret = write_ec_locked(ec->dev, CHARGE_LIMIT, 100);
+		if (ret)
+			return ret;
+		ret = read_locked(ec->dev, CHARGE_LIMIT);
+		if (ret < 0)
+			return ret;
+		if ((ret & CHARGE_LIMIT_MASK) != 100) {
+			write_ec_locked(ec->dev, CHARGE_LIMIT, old_ctrl);
+			return -EIO;
+		}
+		ec->charge_active = false;
+		ec->charge_threshold = 100;
+		return 0;
+	}
+
+	ret = write_ec_locked(ec->dev, CHARGE_LIMIT,
+			   (ctrl & CHARGE_REACHED) | value);
+	if (ret)
+		return ret;
+	ret = read_locked(ec->dev, CHARGE_LIMIT);
+	if (ret < 0)
+		return ret;
+	if ((ret & CHARGE_LIMIT_MASK) != value) {
+		write_ec_locked(ec->dev, CHARGE_LIMIT, old_ctrl);
+		return -EIO;
+	}
+
+	if (!ec->charge_active) {
+		ret = charge_write_state_locked(ec, CHARGE_STATE_ON);
+		if (ret) {
+			charge_rollback_locked(ec, old_ctrl);
+			return ret;
+		}
+		ret = charge_wait_gate_locked(ec, true);
+		if (ret) {
+			charge_rollback_locked(ec, old_ctrl);
+			return ret;
+		}
+		ret = read_locked(ec->dev, CHARGE_STATE);
+		if (ret < 0 || ret != CHARGE_STATE_ON) {
+			charge_rollback_locked(ec, old_ctrl);
+			return ret < 0 ? ret : -EIO;
+		}
+		ret = read_locked(ec->dev, CHARGE_LIMIT);
+		if (ret < 0 || (ret & CHARGE_LIMIT_MASK) != value) {
+			charge_rollback_locked(ec, old_ctrl);
+			return ret < 0 ? ret : -EIO;
+		}
+		ec->charge_active = true;
+	} else {
+		ret = read_locked(ec->dev, CHARGE_GATE);
+		if (ret < 0 || !(ret & CHARGE_GATE_ON)) {
+			write_ec_locked(ec->dev, CHARGE_LIMIT, old_ctrl);
+			return ret < 0 ? ret : -EIO;
+		}
+	}
+	ec->charge_threshold = value;
+	return 0;
+}
+
+static ssize_t charge_limit_show(struct device *battery,
+				 struct device_attribute *attr, char *buf)
+{
+	struct inou *ec = container_of(attr, struct inou, charge_attr);
+	int value;
+
+	if (!ec->charge_supported)
+		return -ENODEV;
+	mutex_lock(&ec->lock);
+	value = read_locked(ec->dev, CHARGE_LIMIT);
+	mutex_unlock(&ec->lock);
+	if (value < 0)
+		return value;
+	value &= CHARGE_LIMIT_MASK;
+	if (value > 100)
+		return -EIO;
+	if (!value)
+		value = 100;
+	return sysfs_emit(buf, "%d\n", value);
+}
+
+static ssize_t charge_limit_store(struct device *battery,
+				  struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct inou *ec = container_of(attr, struct inou, charge_attr);
+	unsigned int value;
+	int ret;
+
+	if (!ec->charge_supported)
+		return -ENODEV;
+	ret = kstrtouint(buf, 10, &value);
+	if (ret)
+		return ret;
+	if (value < 1 || value > 100)
+		return -EINVAL;
+	mutex_lock(&ec->lock);
+	ret = charge_set_locked(ec, value);
+	mutex_unlock(&ec->lock);
+	return ret ? ret : count;
+}
+
+static int charge_battery_add(struct power_supply *battery,
+			      struct acpi_battery_hook *hook)
+{
+	struct inou *ec = container_of(hook, struct inou, charge_hook);
+	struct inou_battery *entry;
+	int ret;
+
+	entry = kzalloc(sizeof(*entry), GFP_KERNEL);
+	if (!entry)
+		return -ENOMEM;
+	ret = device_create_file(&battery->dev, &ec->charge_attr);
+	if (ret) {
+		kfree(entry);
+		return ret;
+	}
+	entry->battery = battery;
+	mutex_lock(&ec->charge_batteries_lock);
+	list_add_tail(&entry->head, &ec->charge_batteries);
+	mutex_unlock(&ec->charge_batteries_lock);
+	return 0;
+}
+
+static int charge_battery_remove(struct power_supply *battery,
+				 struct acpi_battery_hook *hook)
+{
+	struct inou *ec = container_of(hook, struct inou, charge_hook);
+	struct inou_battery *entry, *tmp;
+	bool found = false;
+
+	mutex_lock(&ec->charge_batteries_lock);
+	list_for_each_entry_safe(entry, tmp, &ec->charge_batteries, head) {
+		if (entry->battery == battery) {
+			list_del(&entry->head);
+			kfree(entry);
+			found = true;
+			break;
+		}
+	}
+	mutex_unlock(&ec->charge_batteries_lock);
+	if (found)
+		device_remove_file(&battery->dev, &ec->charge_attr);
+	return 0;
+}
+
+static void charge_probe_locked(struct inou *ec)
+{
+	int ctrl, gate, state, romid;
+
+	lockdep_assert_held(&ec->lock);
+	ec->charge_supported = false;
+	ctrl = read_locked(ec->dev, CHARGE_LIMIT);
+	gate = read_locked(ec->dev, CHARGE_GATE);
+	state = read_locked(ec->dev, CHARGE_STATE);
+	romid = read_locked(ec->dev, CHARGE_ROMID);
+	if (ctrl < 0 || gate < 0 || state < 0 || romid < 0)
+		return;
+	if ((ctrl & CHARGE_LIMIT_MASK) > 100 || (gate & CHARGE_GATE_ON) ||
+	    state != CHARGE_STATE_ORIG || romid != CHARGE_ROMID_ORIG)
+		return;
+	if (!acpi_has_method(ACPI_HANDLE(ec->dev), "ECRW"))
+		return;
+	ec->charge_supported = true;
+	ec->charge_state_orig = state;
+	ec->charge_limit_orig = ctrl & CHARGE_LIMIT_MASK;
+	ec->charge_threshold = ec->charge_limit_orig ? ec->charge_limit_orig : 100;
+	ec->charge_active = false;
+}
+
+static void charge_restore(struct inou *ec)
+{
+	int ctrl, gate, state, ret, target;
+
+	if (!ec->charge_supported)
+		return;
+	mutex_lock(&ec->lock);
+	if (!ec->charge_active) {
+		mutex_unlock(&ec->lock);
+		return;
+	}
+	state = read_locked(ec->dev, CHARGE_STATE);
+	gate = read_locked(ec->dev, CHARGE_GATE);
+	if (state < 0 || gate < 0) {
+		dev_warn(ec->dev, "charge restore read failed\n");
+		mutex_unlock(&ec->lock);
+		return;
+	}
+	if (state == CHARGE_STATE_ON || (gate & CHARGE_GATE_ON)) {
+		ret = charge_write_state_locked(ec, ec->charge_state_orig);
+		if (!ret)
+			ret = charge_wait_gate_locked(ec, false);
+		if (ret)
+			dev_warn(ec->dev, "charge disable on remove failed: %d\n", ret);
+	}
+	ctrl = read_locked(ec->dev, CHARGE_LIMIT);
+	if (ctrl >= 0 && (ctrl & CHARGE_LIMIT_MASK) <= 100) {
+		target = (ctrl & CHARGE_REACHED) | ec->charge_limit_orig;
+		if (target != ctrl) {
+			ret = write_ec_locked(ec->dev, CHARGE_LIMIT, target);
+			if (ret)
+				dev_warn(ec->dev, "charge limit restore failed: %d\n", ret);
+		}
+	}
+	ec->charge_active = false;
+	mutex_unlock(&ec->lock);
+}
+
+static void charge_resume(struct inou *ec)
+{
+	int gate, state, ret;
+
+	if (!ec->charge_supported)
+		return;
+	mutex_lock(&ec->lock);
+	if (!ec->charge_active) {
+		mutex_unlock(&ec->lock);
+		return;
+	}
+	gate = read_locked(ec->dev, CHARGE_GATE);
+	state = read_locked(ec->dev, CHARGE_STATE);
+	if (gate < 0 || state < 0) {
+		dev_warn(ec->dev, "charge state unavailable after resume\n");
+		ec->charge_active = false;
+		mutex_unlock(&ec->lock);
+		return;
+	}
+	if (gate & CHARGE_GATE_ON) {
+		if (state != CHARGE_STATE_ON)
+			ec->charge_active = false;
+	} else {
+		if (state != ec->charge_state_orig) {
+			dev_warn(ec->dev, "unexpected charge state 0x%02x after resume\n",
+				 state);
+			ec->charge_active = false;
+			mutex_unlock(&ec->lock);
+			return;
+		}
+		ec->charge_active = false;
+	}
+	ret = charge_set_locked(ec, ec->charge_threshold);
+	if (ret)
+		dev_warn(ec->dev, "charge limit restore after resume failed: %d\n",
+			 ret);
+	mutex_unlock(&ec->lock);
+}
+
 static int inou_sleep_event(struct notifier_block *nb, unsigned long event,
 			    void *data)
 {
@@ -1178,6 +1548,7 @@ static int inou_sleep_event(struct notifier_block *nb, unsigned long event,
 	case PM_POST_SUSPEND:
 	case PM_POST_HIBERNATION:
 		fan_resume(&ec->guard);
+		charge_resume(ec);
 		break;
 	}
 	return NOTIFY_OK;
@@ -1243,6 +1614,9 @@ static int inou_probe(struct platform_device *pdev)
 	ec->mem = mem;
 	ec->dev = dev;
 	mutex_init(&ec->lock);
+	mutex_init(&ec->charge_batteries_lock);
+	INIT_LIST_HEAD(&ec->charge_batteries);
+	INIT_LIST_HEAD(&ec->charge_hook.list);
 	fan_guard_init(&ec->guard, &inou_fan_ops, ec, FAN_TIMEOUT_MS);
 	platform_set_drvdata(pdev, ec);
 	mutex_lock(&ec->lock);
@@ -1264,6 +1638,7 @@ static int inou_probe(struct platform_device *pdev)
 		    read_locked(dev, FAN_CTRL) == ret)
 			allow_write = true;
 	}
+	charge_probe_locked(ec);
 	mutex_unlock(&ec->lock);
 	if (ret >= 0 && ret < 0xfe && (ret & BIT(6))) {
 		struct device *hwmon;
@@ -1273,7 +1648,19 @@ static int inou_probe(struct platform_device *pdev)
 		if (IS_ERR(hwmon))
 			dev_warn(dev, "tachometers unavailable: %ld\n", PTR_ERR(hwmon));
 	}
+	if (ec->charge_supported) {
+		sysfs_attr_init(&ec->charge_attr.attr);
+		ec->charge_attr.attr.name = "charge_control_end_threshold";
+		ec->charge_attr.attr.mode = 0644;
+		ec->charge_attr.show = charge_limit_show;
+		ec->charge_attr.store = charge_limit_store;
+		ec->charge_hook.name = "Mechrevo INOU charge limit";
+		ec->charge_hook.add_battery = charge_battery_add;
+		ec->charge_hook.remove_battery = charge_battery_remove;
+	}
 	WRITE_ONCE(inou_ec, ec);
+	if (ec->charge_supported)
+		battery_hook_register(&ec->charge_hook);
 	return 0;
 }
 
@@ -1285,11 +1672,14 @@ static void inou_remove(struct platform_device *pdev)
 	if (!ec)
 		return;
 	if (READ_ONCE(inou_ec) == ec) {
+		if (ec->charge_supported)
+			battery_hook_unregister(&ec->charge_hook);
 		ret = fan_stop(&ec->guard, false);
 		if (ret)
 			dev_warn(ec->dev, "fan restore on remove failed: %d\n", ret);
 		cancel_delayed_work_sync(&ec->guard.watchdog);
 		unregister_pm_notifier(&inou_pm);
+		charge_restore(ec);
 		WRITE_ONCE(inou_ec, NULL);
 	}
 }
@@ -1353,4 +1743,4 @@ static void __exit inou_exit(void)
 module_init(inou_init);
 module_exit(inou_exit);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Read-only Mechrevo INOU cooling diagnostics");
+MODULE_DESCRIPTION("Mechrevo INOU EC diagnostics and guarded controls");
