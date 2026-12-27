@@ -7,7 +7,9 @@ use std::{
     io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::Path,
-    process::ExitCode,
+    process::{Command, ExitCode, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 const STATE_PATH: &str = "/var/lib/mechrevo/turbo-v1.json";
@@ -91,12 +93,69 @@ fn persist_state(path: &Path, target: bool) -> io::Result<()> {
     }
 }
 
-fn restore_at(path: &Path, root: &Path) -> Result<(), String> {
-    let saved =
-        read_state(path).map_err(|error| format!("cannot read saved turbo state: {error}"))?;
-    let Some(saved) = saved else {
-        return Ok(());
-    };
+fn nvidia_powerd_running() -> bool {
+    fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let pid = entry.file_name();
+            let Some(pid) = pid
+                .to_str()
+                .filter(|pid| pid.bytes().all(|byte| byte.is_ascii_digit()))
+            else {
+                return false;
+            };
+            fs::read_to_string(format!("/proc/{pid}/comm"))
+                .is_ok_and(|comm| comm.trim() == "nvidia-powerd")
+        })
+    })
+}
+
+fn nvidia_powerd_ready() -> Option<bool> {
+    match Command::new("busctl")
+        .args(["--system", "--no-pager", "status", "nvidia.powerd.server"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        Ok(status) => Some(status.success()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => Some(false),
+    }
+}
+
+// nvidia-powerd snapshots the CPU frequency limit while starting. If turbo is
+// already disabled at that moment, Dynamic Boost can keep the base-frequency
+// ceiling even after turbo is enabled again. Wait until it owns its D-Bus name
+// before applying the saved setting.
+fn wait_for_nvidia_powerd() {
+    if !nvidia_powerd_running() {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        match nvidia_powerd_ready() {
+            Some(true) => {
+                thread::sleep(Duration::from_millis(250));
+                return;
+            }
+            None => {
+                eprintln!("mechrevo-turbo: busctl unavailable; waiting for nvidia-powerd startup");
+                thread::sleep(Duration::from_secs(6));
+                return;
+            }
+            Some(false) => {}
+        }
+        if !nvidia_powerd_running() {
+            return;
+        }
+        if Instant::now() >= deadline {
+            eprintln!("mechrevo-turbo: timed out waiting for nvidia-powerd; restoring anyway");
+            return;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+}
+
+fn restore_saved(saved: bool, root: &Path) -> Result<(), String> {
     let state = mechrevo_linux::turbo::scan(root)
         .ok_or_else(|| "turbo boost control is unavailable".to_owned())?;
     if state.enabled == saved {
@@ -114,8 +173,27 @@ fn restore_at(path: &Path, root: &Path) -> Result<(), String> {
     }
 }
 
+fn restore_when(path: &Path, root: &Path, wait: impl FnOnce()) -> Result<(), String> {
+    let saved =
+        read_state(path).map_err(|error| format!("cannot read saved turbo state: {error}"))?;
+    let Some(saved) = saved else {
+        return Ok(());
+    };
+    wait();
+    restore_saved(saved, root)
+}
+
+#[cfg(test)]
+fn restore_at(path: &Path, root: &Path) -> Result<(), String> {
+    restore_when(path, root, || {})
+}
+
 fn restore() -> ExitCode {
-    match restore_at(Path::new(STATE_PATH), Path::new("/")) {
+    match restore_when(
+        Path::new(STATE_PATH),
+        Path::new("/"),
+        wait_for_nvidia_powerd,
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("mechrevo-turbo: {message}");
@@ -202,6 +280,26 @@ mod tests {
         fs::write(&path, r#"{"version":1,"enabled":false}"#).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(read_state(&path).is_err());
+    }
+
+    #[test]
+    fn waits_before_restoring_saved_state() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root
+            .path()
+            .join("sys/devices/system/cpu/intel_pstate/no_turbo");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "0\n").unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let path = state.path().join("turbo-v1.json");
+        save_state(&path, false).unwrap();
+        let mut observed = None;
+        restore_when(&path, root.path(), || {
+            observed = Some(fs::read_to_string(&file).unwrap());
+        })
+        .unwrap();
+        assert_eq!(observed.as_deref(), Some("0\n"));
+        assert_eq!(fs::read_to_string(&file).unwrap().trim(), "1");
     }
 
     #[test]

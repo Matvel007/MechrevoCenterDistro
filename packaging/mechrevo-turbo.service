@@ -1,6 +1,6 @@
 [Unit]
 Description=Restore saved CPU turbo boost setting
-After=systemd-modules-load.service
+After=systemd-modules-load.service nvidia-powerd.service
 
 [Service]
 Type=oneshot
