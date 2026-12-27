@@ -1,6 +1,6 @@
 Name: mechrevocenterdistro
 Version: %{mcd_version}
-Release: 8%{?dist}
+Release: 9%{?dist}
 Summary: MECHREVO laptop control center
 License: MIT AND GPL-2.0-only
 Requires: gtk3
@@ -42,6 +42,7 @@ systemctl daemon-reload 2>/dev/null || :
 %{_bindir}/mechrevo
 /usr/lib/mechrevo/
 /usr/lib/systemd/system/mechrevo-oem.service
+/usr/lib/systemd/system/mechrevo-turbo.service
 /etc/xdg/autostart/mechrevo-oem-osd.desktop
 %{_usr}/share/mechrevo/locales/*.xml
 %{_usr}/src/mechrevo-inou-0.1.0/

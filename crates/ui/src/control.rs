@@ -194,19 +194,6 @@ fn turbo(request: &str) -> Result<(), &'static str> {
             "requested": target,
         }),
     );
-    let result = mechrevo_linux::turbo::set(before, target);
-    if result != Err("authorize") {
-        super::logging::event(
-            "turbo_finished",
-            serde_json::json!({
-                "request_id": request_id,
-                "backend": "direct",
-                "outcome": result.as_ref().err().copied().unwrap_or("success"),
-                "readback": result.is_ok().then_some(target),
-            }),
-        );
-        return result;
-    }
     super::logging::event(
         "turbo_helper_started",
         serde_json::json!({

@@ -35,6 +35,7 @@ case "$ID" in
 esac
 sh packaging/smoke-check.sh /
 test -L /etc/systemd/system/multi-user.target.wants/mechrevo-oem.service
+test -L /etc/systemd/system/multi-user.target.wants/mechrevo-turbo.service
 if [ "$ID" = arch ]; then
     # The container shares the runner kernel, so target the installed Arch headers.
     set -- /usr/lib/modules/*/build
@@ -59,8 +60,10 @@ case "$ID" in
     fedora) dnf remove -y --noautoremove mechrevocenterdistro ;;
     arch) pacman -R --noconfirm mechrevocenterdistro ;;
 esac
-for path in /usr/bin/mechrevo /usr/lib/mechrevo/oem /usr/src/mechrevo-inou-*/dkms.conf \
+for path in /usr/bin/mechrevo /usr/lib/mechrevo/oem /usr/lib/systemd/system/mechrevo-turbo.service \
+    /usr/src/mechrevo-inou-*/dkms.conf \
     /etc/systemd/system/multi-user.target.wants/mechrevo-oem.service \
+    /etc/systemd/system/multi-user.target.wants/mechrevo-turbo.service \
     /usr/share/applications/io.github.Matvel007.MechrevoCenterDistro.desktop; do
     test ! -e "$path"
     test ! -L "$path"

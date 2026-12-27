@@ -42,6 +42,7 @@ install -Dm755 target/release/mechrevo-oem-osd "$stage/usr/lib/mechrevo/oem-osd"
 install -Dm755 packaging/service-hooks.sh "$stage/usr/lib/mechrevo/service-hooks"
 install -Dm644 packaging/mechrevo-oem-osd.desktop "$stage/etc/xdg/autostart/mechrevo-oem-osd.desktop"
 install -Dm644 packaging/mechrevo-oem.service "$stage/usr/lib/systemd/system/mechrevo-oem.service"
+install -Dm644 packaging/mechrevo-turbo.service "$stage/usr/lib/systemd/system/mechrevo-turbo.service"
 install -Dm755 packaging/dkms-helper.sh "$stage/usr/lib/mechrevo/dkms-helper"
 install -Dm644 packaging/mechrevo.desktop "$stage/usr/share/applications/$id.desktop"
 install -Dm644 assets/mechrevo.svg "$stage/usr/share/icons/hicolor/scalable/apps/$id.svg"
@@ -114,7 +115,7 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version-8
+Version: $version-9
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
 Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod

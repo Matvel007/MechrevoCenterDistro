@@ -1,0 +1,17 @@
+[Unit]
+Description=Restore saved CPU turbo boost setting
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/mechrevo/turbo --restore
+RemainAfterExit=yes
+StateDirectory=mechrevo
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

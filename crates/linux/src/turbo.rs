@@ -101,7 +101,7 @@ fn write_state(path: &Path, value: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn apply(root: &Path, before: bool, target: bool) -> Result<(), &'static str> {
+pub fn apply_at(root: &Path, before: bool, target: bool) -> Result<(), &'static str> {
     let (path, source, current) = interface(root).ok_or("turboUnavailable")?;
     if current != before {
         return Err("turboChanged");
@@ -124,7 +124,7 @@ fn apply(root: &Path, before: bool, target: bool) -> Result<(), &'static str> {
 }
 
 pub fn set(before: bool, target: bool) -> Result<(), &'static str> {
-    apply(Path::new("/"), before, target)
+    apply_at(Path::new("/"), before, target)
 }
 
 #[cfg(test)]
@@ -145,7 +145,7 @@ mod tests {
         let intel = setup(NO_TURBO, "0\n");
         let state = scan(intel.path()).unwrap();
         assert!(state.enabled && state.access == Access::Writable);
-        apply(intel.path(), true, false).unwrap();
+        apply_at(intel.path(), true, false).unwrap();
         assert_eq!(
             fs::read_to_string(intel.path().join(NO_TURBO))
                 .unwrap()
@@ -153,13 +153,13 @@ mod tests {
             "1"
         );
         assert!(!scan(intel.path()).unwrap().enabled);
-        assert_eq!(apply(intel.path(), true, false), Err("turboChanged"));
-        apply(intel.path(), false, true).unwrap();
+        assert_eq!(apply_at(intel.path(), true, false), Err("turboChanged"));
+        apply_at(intel.path(), false, true).unwrap();
         assert!(scan(intel.path()).unwrap().enabled);
 
         let cpufreq = setup(BOOST, "1\n");
         assert!(scan(cpufreq.path()).unwrap().enabled);
-        apply(cpufreq.path(), true, false).unwrap();
+        apply_at(cpufreq.path(), true, false).unwrap();
         assert_eq!(
             fs::read_to_string(cpufreq.path().join(BOOST))
                 .unwrap()
@@ -167,7 +167,7 @@ mod tests {
             "0"
         );
         assert!(!scan(cpufreq.path()).unwrap().enabled);
-        apply(cpufreq.path(), false, true).unwrap();
+        apply_at(cpufreq.path(), false, true).unwrap();
         assert_eq!(
             fs::read_to_string(cpufreq.path().join(BOOST))
                 .unwrap()
@@ -180,10 +180,10 @@ mod tests {
     fn rejects_invalid_or_missing_values_and_checks_before_state() {
         let dir = tempfile::tempdir().unwrap();
         assert!(scan(dir.path()).is_none());
-        assert_eq!(apply(dir.path(), true, false), Err("turboUnavailable"));
+        assert_eq!(apply_at(dir.path(), true, false), Err("turboUnavailable"));
         let invalid = setup(NO_TURBO, "2\n");
         assert!(scan(invalid.path()).is_none());
         let changed = setup(NO_TURBO, "1\n");
-        assert_eq!(apply(changed.path(), true, false), Err("turboChanged"));
+        assert_eq!(apply_at(changed.path(), true, false), Err("turboChanged"));
     }
 }
