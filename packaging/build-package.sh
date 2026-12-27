@@ -34,6 +34,7 @@ install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm644 LICENSE "$stage/usr/share/licenses/mechrevocenterdistro/LICENSE"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
 install -Dm755 target/release/mechrevo-serial "$stage/usr/lib/mechrevo/serial"
+install -Dm755 target/release/mechrevo-turbo "$stage/usr/lib/mechrevo/turbo"
 install -Dm755 target/release/mechrevo-mux "$stage/usr/lib/mechrevo/mux"
 install -Dm755 target/release/mechrevo-camera "$stage/usr/lib/mechrevo/camera"
 install -Dm755 target/release/mechrevo-oem "$stage/usr/lib/mechrevo/oem"
@@ -56,6 +57,7 @@ for mode in power-saver balanced performance; do
 done
 install -Dm644 packaging/charge.policy "$stage/usr/share/polkit-1/actions/$id.charge.policy"
 install -Dm644 packaging/serial.policy "$stage/usr/share/polkit-1/actions/$id.serial.policy"
+install -Dm644 packaging/turbo.policy "$stage/usr/share/polkit-1/actions/$id.turbo.policy"
 ./packaging/smoke-check.sh "$stage"
 if [ "${1:-}" = --stage ]; then exit 0; fi
 case "$format" in
@@ -103,6 +105,7 @@ EOF
             image/usr/bin/mechrevo \
             image/usr/lib/mechrevo/charge \
             image/usr/lib/mechrevo/serial \
+            image/usr/lib/mechrevo/turbo \
             image/usr/lib/mechrevo/mux \
             image/usr/lib/mechrevo/camera \
             image/usr/lib/mechrevo/oem \
@@ -111,7 +114,7 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version-7
+Version: $version-8
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
 Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod

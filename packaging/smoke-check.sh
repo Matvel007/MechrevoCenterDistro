@@ -8,11 +8,12 @@ check_elf() {
 }
 check_elf "$root/usr/bin/mechrevo"
 test -s "$root/usr/share/licenses/mechrevocenterdistro/LICENSE"
-for helper in charge serial mux camera oem oem-osd; do
+for helper in charge serial turbo mux camera oem oem-osd; do
     check_elf "$root/usr/lib/mechrevo/$helper"
 done
 test -f "$root/usr/share/polkit-1/actions/$id.charge.policy"
 test -f "$root/usr/share/polkit-1/actions/$id.serial.policy"
+test -f "$root/usr/share/polkit-1/actions/$id.turbo.policy"
 test -f "$root/usr/share/applications/$id.desktop"
 grep -q '^Exec=/usr/bin/mechrevo$' "$root/usr/share/applications/$id.desktop"
 grep -q "^Icon=$id$" "$root/usr/share/applications/$id.desktop"

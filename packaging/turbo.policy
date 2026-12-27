@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>MechrevoCenterDistro</vendor>
+  <action id="io.github.Matvel007.MechrevoCenterDistro.turbo">
+    <description>Change the CPU turbo boost setting</description>
+    <description xml:lang="ru">Изменить настройку турбо-разгона процессора</description>
+    <description xml:lang="zh_CN">更改 CPU 睿频加速设置</description>
+    <message>Authenticate to change the CPU turbo boost setting.</message>
+    <message xml:lang="ru">Подтвердите изменение настройки турбо-разгона процессора.</message>
+    <message xml:lang="zh_CN">请授权更改 CPU 睿频加速设置。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mechrevo/turbo</annotate>
+  </action>
+</policyconfig>

@@ -4,6 +4,7 @@
   const originalData = data;
   revealedSerial = null;
   serialBusy = false;
+  turboBusy = false;
   go("home");
   const asleep = {...originalData, controller_gpu_temp:49, gpus:[
     {id:"a",name:"integrated",sleeping:false},{id:"b",name:"discrete",sleeping:true}]};
@@ -583,6 +584,24 @@
   if (prefs.motion === motion || $('[data-toggle="motion"]').getAttribute("aria-checked") !== String(!motion))
     return "motion";
   $('[data-toggle="motion"]').click();
+  turboBusy = false;
+  go("cpu");
+  measure({...originalData, turbo:{enabled:true,access:"authorize"}});
+  const turboSwitch = $('[data-action="turbo"]');
+  if (!turboSwitch || turboSwitch.disabled || turboSwitch.getAttribute("aria-checked") !== "false")
+    return "turbo state";
+  bridge.postMessage = (message) => { if (!message.startsWith("drag:")) copied = message; };
+  turboSwitch.click();
+  if (copied !== "turbo:[true,false]" || !turboSwitch.disabled) return "turbo request";
+  turboDone("turboFailed");
+  measure({...originalData, turbo:{enabled:false,access:"authorize"}});
+  if ($('[data-action="turbo"]') !== turboSwitch || turboSwitch.getAttribute("aria-checked") !== "true" ||
+      !$('[data-live="turbo"]').textContent.includes(t("turboDisabled"))) return "turbo readback";
+  measure({...originalData, turbo:null});
+  if (!$('[data-action="turbo"]').disabled ||
+      !$('[data-live="turbo"]').textContent.includes(t("turboUnavailable"))) return "turbo unavailable";
+  bridge.postMessage = original;
+  measure(originalData);
   revealedSerial = null;
   serialBusy = false;
   const serialLogStart = events.length;

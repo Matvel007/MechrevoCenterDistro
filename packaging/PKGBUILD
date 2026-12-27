@@ -1,7 +1,7 @@
 # Internal package: build-package.sh prepares the distribution-local image.
 pkgname=mechrevocenterdistro
 pkgver=${MCD_VERSION:?use packaging/build-package.sh}
-pkgrel=7
+pkgrel=8
 install=mechrevocenterdistro.install
 pkgdesc='MECHREVO laptop control center'
 arch=('x86_64' 'aarch64')

@@ -330,7 +330,7 @@ function processor(i) {
     panel(live(i ? "gpuView" : "cpuView", "processor")),
     panel(
       h(i ? "graphics" : "power") +
-        (i ? live("panelGpu") : row("linux", live("profileName", "accent"))) +
+        (i ? live("panelGpu") : row("linux", live("profileName", "accent")) + live("turbo")) +
         row(i ? "tgp" : "pl", t("none")) +
         `<p>${t("firmware")}</p>` +
         btn("mode", t("mode"), "primary"),
@@ -399,6 +399,12 @@ function chargeDone(key) {
   log(t(key), key === "chargeChanged" ? "INFO" : "ERROR", "power.charging");
   if (key === "chargeChanged") notifyNative(key);
   if (page === "power") render();
+  send("sample");
+}
+function turboDone(key) {
+  turboBusy = false;
+  notify(key);
+  log(t(key), key === "turboApplied" ? "INFO" : "ERROR", "performance.turbo");
   send("sample");
 }
 let changingBrightness = false;
@@ -750,7 +756,7 @@ const index = {
   quick: ["quickSwitch", "lightTouchpad", "micMute", "camera", "winKeyLock", "fnKeyLock", "osd"],
   light: ["color", "keyboard", "effect", "effects", "breathe", "lightingZones", "lightBar", "lightLogo"],
   settings: ["lang", "motion", "interval", "startup", "startInTray", "tray", "alerts", "github", "about"],
-  cpu: ["cpu", "linux", "limits"],
+  cpu: ["cpu", "turboDisable", "linux", "limits"],
   gpu: ["gpu", "graphics", "vram"],
   auto: ["autoTitle"],
   system: ["device", "memory", "export"],
@@ -1093,6 +1099,15 @@ document.addEventListener("click", (e) => {
       b.textContent = t("loading");
       send("serial:read");
       break;
+    case "turbo": {
+      if (turboBusy || !data?.turbo || !["writable", "authorize"].includes(data.turbo.access)) return;
+      const region = b.closest("[data-live]");
+      if (region) region._last = null;
+      turboBusy = true;
+      b.disabled = true;
+      send("turbo:" + JSON.stringify([data.turbo.enabled, !data.turbo.enabled]));
+      break;
+    }
     case "win":
       if (winBusy || !data?.win?.writable) return;
       winBusy = true;

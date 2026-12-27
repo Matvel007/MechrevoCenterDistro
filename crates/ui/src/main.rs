@@ -276,6 +276,7 @@ fn create_window(
                     || message.starts_with("oem:")
                     || message.starts_with("brightness:")
                     || message.starts_with("charging:")
+                    || message.starts_with("turbo:")
                 {
                     control::change(&web, changing.clone(), &message);
                 } else if let Some(json) = message.strip_prefix("drag:") {

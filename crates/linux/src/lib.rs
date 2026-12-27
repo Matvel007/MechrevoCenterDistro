@@ -6,6 +6,7 @@ pub mod mux;
 mod power;
 mod sensors;
 pub mod serial;
+pub mod turbo;
 
 use serde::Serialize;
 use std::{
@@ -90,6 +91,7 @@ pub struct Snapshot {
     pub pwm: Option<std::collections::BTreeMap<u32, f64>>,
     pub power: Power,
     pub features: Vec<Feature>,
+    pub turbo: Option<turbo::Turbo>,
     pub lighting: Vec<Zone>,
 }
 
@@ -321,6 +323,7 @@ impl Monitor {
             gpus: self.graphics.scan(root),
             power: power::scan(root, &mut features),
             features,
+            turbo: turbo::scan(root),
         }
     }
 }

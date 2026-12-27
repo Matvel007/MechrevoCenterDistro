@@ -95,6 +95,16 @@
   <string id="minute">Last minute</string>
   <string id="temperature">Temperature</string>
   <string id="cores">Cores</string>
+  <string id="turboDisable">Disable turbo boost</string>
+  <string id="turboEnabled">Turbo boost is on</string>
+  <string id="turboDisabled">Turbo boost is off · base frequency</string>
+  <string id="turboResetHint">May return to default after reboot.</string>
+  <string id="turboUnavailable">Linux does not provide a turbo boost control or it is unavailable.</string>
+  <string id="turboReadOnly">Turbo boost is visible, but changing it requires a verified system helper.</string>
+  <string id="turboApplied">Turbo boost setting confirmed</string>
+  <string id="turboFailed">Could not change turbo boost. Check permissions and the current CPU state.</string>
+  <string id="turboMismatch">The CPU returned a different turbo boost state. Check the current value.</string>
+  <string id="turboChanged">The turbo boost state changed externally. The current value is shown.</string>
   <string id="vram">Video memory</string>
   <string id="limits">Power limits</string>
   <string id="firmware">Managed by firmware. Changes require a compatible driver.</string>

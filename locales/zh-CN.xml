@@ -95,6 +95,16 @@
   <string id="minute">最近一分钟</string>
   <string id="temperature">温度</string>
   <string id="cores">核心</string>
+  <string id="turboDisable">关闭睿频加速</string>
+  <string id="turboEnabled">睿频加速已开启</string>
+  <string id="turboDisabled">睿频加速已关闭 · 基础频率</string>
+  <string id="turboResetHint">重启后可能会恢复默认。</string>
+  <string id="turboUnavailable">Linux 未提供睿频控制或当前不可用。</string>
+  <string id="turboReadOnly">可以看到睿频状态，但更改需要经过验证的系统帮助程序。</string>
+  <string id="turboApplied">睿频设置已确认</string>
+  <string id="turboFailed">无法更改睿频加速。请检查权限和当前 CPU 状态。</string>
+  <string id="turboMismatch">CPU 返回了不同的睿频状态。请检查当前值。</string>
+  <string id="turboChanged">睿频状态已被外部更改。当前显示的是实际状态。</string>
   <string id="vram">显存</string>
   <string id="limits">功耗限制</string>
   <string id="firmware">由固件管理，修改需要兼容驱动。</string>

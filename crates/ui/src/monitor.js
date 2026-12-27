@@ -5,6 +5,7 @@ let expiry;
 let fanBoostState = null;
 let revealedSerial = null;
 let serialBusy = false;
+let turboBusy = false;
 const fmt = (v, digits = 1) => v.toLocaleString(prefs.lang, { maximumFractionDigits: digits });
 const percent = (v) => (v == null ? t("none") : `${fmt(v)}%`);
 const temperature = (v) => (v == null ? t("none") : `${fmt(v)} °C`);
@@ -309,6 +310,18 @@ const regions = {
   gpuView,
   fanRows,
   lightingZones,
+  turbo: () => {
+    const state = data?.turbo;
+    const enabled = state?.enabled === true;
+    const canChange = !!state && ["writable", "authorize"].includes(state.access);
+    const hint = !state
+      ? t("turboUnavailable")
+      : canChange
+        ? `${t(enabled ? "turboEnabled" : "turboDisabled")} · ${t("turboResetHint")}`
+        : t(state.access === "readOnly" ? "turboReadOnly" : "turboUnavailable");
+    const control = `<button role="switch" aria-label="${t("turboDisable")}" aria-checked="${state ? !enabled : false}" data-action="turbo" ${turboBusy || !canChange ? "disabled" : ""}></button>`;
+    return line(`<div>${t("turboDisable")}<p>${hint}</p></div>`, control, "row");
+  },
   fanBoost: () => {
     const reported = data?.fanStatus?.match(/\bboost=(on|off)\b/)?.[1];
     if (reported) fanBoostState = reported;

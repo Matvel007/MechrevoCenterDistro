@@ -1,6 +1,6 @@
 Name: mechrevocenterdistro
 Version: %{mcd_version}
-Release: 7%{?dist}
+Release: 8%{?dist}
 Summary: MECHREVO laptop control center
 License: MIT AND GPL-2.0-only
 Requires: gtk3
@@ -50,3 +50,4 @@ systemctl daemon-reload 2>/dev/null || :
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Matvel007.MechrevoCenterDistro.svg
 %{_datadir}/polkit-1/actions/io.github.Matvel007.MechrevoCenterDistro.charge.policy
 %{_datadir}/polkit-1/actions/io.github.Matvel007.MechrevoCenterDistro.serial.policy
+%{_datadir}/polkit-1/actions/io.github.Matvel007.MechrevoCenterDistro.turbo.policy

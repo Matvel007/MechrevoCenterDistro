@@ -95,6 +95,16 @@
   <string id="minute">Последняя минута</string>
   <string id="temperature">Температура</string>
   <string id="cores">Ядра</string>
+  <string id="turboDisable">Отключить турбо-разгон</string>
+  <string id="turboEnabled">Турбо-разгон включён</string>
+  <string id="turboDisabled">Турбо-разгон выключен · базовая частота</string>
+  <string id="turboResetHint">После перезагрузки может сброситься.</string>
+  <string id="turboUnavailable">Linux не предоставляет управление турбо-разгоном или оно недоступно.</string>
+  <string id="turboReadOnly">Турбо-разгон виден, но для изменения нужен проверенный системный помощник.</string>
+  <string id="turboApplied">Настройка турбо-разгона подтверждена</string>
+  <string id="turboFailed">Не удалось изменить турбо-разгон. Проверьте права и текущее состояние процессора.</string>
+  <string id="turboMismatch">Процессор сообщил другое состояние турбо-разгона. Проверьте текущее значение.</string>
+  <string id="turboChanged">Состояние турбо-разгона изменилось извне. Показано текущее значение.</string>
   <string id="vram">Видеопамять</string>
   <string id="limits">Лимиты мощности</string>
   <string id="firmware">Управляются прошивкой ноутбука. Для изменения нужен совместимый драйвер.</string>

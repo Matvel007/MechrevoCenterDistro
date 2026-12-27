@@ -171,6 +171,95 @@ fn charging(request: &str) -> Result<(), &'static str> {
     result
 }
 
+fn turbo(request: &str) -> Result<(), &'static str> {
+    let request_id = super::logging::request_id();
+    let (before, target): (bool, bool) = match serde_json::from_str(request) {
+        Ok(value) => value,
+        Err(_) => {
+            super::logging::event(
+                "turbo_request_rejected",
+                serde_json::json!({
+                    "request_id": request_id,
+                    "reason": "invalid_request",
+                }),
+            );
+            return Err("turboFailed");
+        }
+    };
+    super::logging::event(
+        "turbo_started",
+        serde_json::json!({
+            "request_id": request_id,
+            "before": before,
+            "requested": target,
+        }),
+    );
+    let result = mechrevo_linux::turbo::set(before, target);
+    if result != Err("authorize") {
+        super::logging::event(
+            "turbo_finished",
+            serde_json::json!({
+                "request_id": request_id,
+                "backend": "direct",
+                "outcome": result.as_ref().err().copied().unwrap_or("success"),
+                "readback": result.is_ok().then_some(target),
+            }),
+        );
+        return result;
+    }
+    super::logging::event(
+        "turbo_helper_started",
+        serde_json::json!({
+            "request_id": request_id,
+            "helper": "pkexec",
+        }),
+    );
+    let helper = mechrevo_linux::turbo::TURBO_HELPER;
+    let status = match find_program("pkexec").ok_or("denied").and_then(|pkexec| {
+        std::process::Command::new(pkexec)
+            .args([
+                "--disable-internal-agent",
+                helper,
+                if before { "true" } else { "false" },
+                if target { "true" } else { "false" },
+            ])
+            .status()
+            .map_err(|_| "denied")
+    }) {
+        Ok(status) => status,
+        Err(reason) => {
+            super::logging::event(
+                "turbo_finished",
+                serde_json::json!({
+                    "request_id": request_id,
+                    "backend": "helper",
+                    "outcome": reason,
+                    "readback": null,
+                }),
+            );
+            return Err(reason);
+        }
+    };
+    let result = match status.code() {
+        Some(0) => Ok(()),
+        Some(2) => Err("turboMismatch"),
+        Some(3) => Err("turboChanged"),
+        Some(126 | 127) => Err("denied"),
+        _ => Err("turboFailed"),
+    };
+    super::logging::event(
+        "turbo_finished",
+        serde_json::json!({
+            "request_id": request_id,
+            "backend": "helper",
+            "exit": status.code(),
+            "outcome": result.as_ref().err().copied().unwrap_or("success"),
+            "readback": result.is_ok().then_some(target),
+        }),
+    );
+    result
+}
+
 pub fn change(view: &glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, message: &str) {
     let Some((kind, value)) = message.split_once(':') else {
         return;
@@ -215,6 +304,7 @@ pub fn change(view: &glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, message: &str
             mux,
         ),
         "charging" => ("chargeDone", "chargeChanged", "chargeFailed", charging),
+        "turbo" => ("turboDone", "turboApplied", "turboFailed", turbo),
         "profile" => (
             "profileDone",
             "profileChanged",
