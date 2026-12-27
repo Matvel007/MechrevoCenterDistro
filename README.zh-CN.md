@@ -7,6 +7,9 @@
 <p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
+  <a href="README.de.md"><img src="https://img.shields.io/badge/Deutsch-25343D" alt="Deutsch"></a>
+  <a href="README.es.md"><img src="https://img.shields.io/badge/Español-25343D" alt="Español"></a>
+  <a href="README.fr.md"><img src="https://img.shields.io/badge/Français-25343D" alt="Français"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
   <a href="driver/mechrevo_inou.c"><img src="https://img.shields.io/badge/驱动-GPL--2.0--only-00796B" alt="内核驱动：GPL-2.0-only"></a>
 </p>

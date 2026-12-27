@@ -28,6 +28,9 @@ ControlCenterX_*/
 *.mdx
 !/README.md
 !/README.ru.md
+!/README.de.md
+!/README.es.md
+!/README.fr.md
 !/README.zh-CN.md
 !/CHANGELOG.md
 
