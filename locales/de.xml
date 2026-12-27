@@ -215,7 +215,9 @@
   <string id="controlBusy">Warte, bis der vorherige Vorgang abgeschlossen ist.</string>
   <string id="screen">Anzeigeeinstellungen</string>
   <string id="rate">Bildwiederholrate</string>
-  <string id="noRates">Zum Ändern der Bildwiederholrate sind KDE KScreen und ein einzelnes aktives Display oder ein unabhängiges eingebautes Panel erforderlich.</string>
+  <string id="noRates">Die Bildwiederholrate kann nicht geändert werden.</string>
+  <string id="noRatesKde">Die Bildwiederholrate kann nur in KDE Plasma mit installiertem KScreen (kscreen-doctor) geändert werden.</string>
+  <string id="noRatesLayout">Lass nur ein aktives Display oder ein unabhängiges eingebautes Panel aktiv, um die Bildwiederholrate zu ändern.</string>
   <string id="singleRate">Für diese Auflösung ist nur eine Bildwiederholrate verfügbar.</string>
   <string id="rateHint">Wähle eine Bildwiederholrate. Die Auflösung bleibt gleich.</string>
   <string id="rateQuestion">Neue Bildwiederholrate behalten?</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">Touchpad</string>
   <string id="padSoftware">Steuert die Eingabe in KDE. Hardwaresperren bleiben unberührt.</string>
   <string id="padUnavailable">KWin konnte kein einzelnes Touchpad identifizieren.</string>
+  <string id="padKdeOnly">Der Touchpad-Schalter ist nur in KDE Plasma (KWin) verfügbar.</string>
   <string id="padApplied">KDE hat die Touchpad-Änderung bestätigt.</string>
   <string id="padFailed">Der Touchpad-Zustand konnte in KDE nicht bestätigt werden.</string>
   <string id="lightRgb">RGB</string>

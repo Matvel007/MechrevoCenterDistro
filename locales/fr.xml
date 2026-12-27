@@ -215,7 +215,9 @@
   <string id="controlBusy">Attendez la fin de l'opération précédente.</string>
   <string id="screen">Paramètres d'affichage</string>
   <string id="rate">Fréquence de rafraîchissement</string>
-  <string id="noRates">Modifier la fréquence de rafraîchissement nécessite KDE KScreen et un seul écran actif ou un écran intégré indépendant.</string>
+  <string id="noRates">La fréquence de rafraîchissement ne peut pas être modifiée.</string>
+  <string id="noRatesKde">La fréquence de rafraîchissement n'est modifiable que dans KDE Plasma avec KScreen (kscreen-doctor) installé.</string>
+  <string id="noRatesLayout">Laissez un seul écran actif ou un écran intégré indépendant pour modifier la fréquence de rafraîchissement.</string>
   <string id="singleRate">Une seule fréquence de rafraîchissement est disponible pour cette résolution.</string>
   <string id="rateHint">Sélectionnez une fréquence de rafraîchissement. La résolution reste identique.</string>
   <string id="rateQuestion">Conserver la nouvelle fréquence de rafraîchissement ?</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">Pavé tactile</string>
   <string id="padSoftware">Contrôle l'entrée dans KDE. Les verrouillages matériels ne sont pas affectés.</string>
   <string id="padUnavailable">KWin n'a pas pu identifier un seul pavé tactile.</string>
+  <string id="padKdeOnly">L'interrupteur du pavé tactile n'est disponible que dans KDE Plasma (KWin).</string>
   <string id="padApplied">KDE a confirmé la modification du pavé tactile.</string>
   <string id="padFailed">Impossible de vérifier l'état du pavé tactile dans KDE.</string>
   <string id="lightRgb">RVB</string>

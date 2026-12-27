@@ -380,7 +380,10 @@ const regions = {
       : lockedToggle("setupNext", data && data.setup === undefined ? "loading" : "setupUnavailable")),
   pad: () => {
     const pad = data?.pad;
-    if (!pad) return lockedToggle("lightTouchpad", data && pad === undefined ? "loading" : "padUnavailable");
+    if (!pad?.token) {
+      const reason = data && pad === undefined ? "loading" : pad?.reason || "padUnavailable";
+      return lockedToggle("lightTouchpad", reason);
+    }
     return row("lightTouchpad", `<button role="switch" aria-label="${t("lightTouchpad")}" aria-checked="${pad.enabled}" data-action="touchpad" ${padBusy || !pad.writable ? "disabled" : ""}></button>`,
       pad.writable ? "padSoftware" : "readOnly");
   },

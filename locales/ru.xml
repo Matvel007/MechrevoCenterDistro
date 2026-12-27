@@ -215,7 +215,9 @@
   <string id="controlBusy">Дождитесь завершения предыдущей операции.</string>
   <string id="screen">Параметры экрана</string>
   <string id="rate">Частота обновления экрана</string>
-  <string id="noRates">Для смены частоты нужен KScreen в KDE и один активный экран либо встроенная панель без дублирования.</string>
+  <string id="noRates">Смена частоты обновления недоступна.</string>
+  <string id="noRatesKde">Смена частоты обновления доступна только в KDE Plasma с установленным KScreen (kscreen-doctor).</string>
+  <string id="noRatesLayout">Для смены частоты оставьте один активный экран или встроенную панель без дублирования.</string>
   <string id="singleRate">Для текущего разрешения доступна одна частота.</string>
   <string id="rateHint">Выберите частоту. Разрешение останется прежним.</string>
   <string id="rateQuestion">Оставить новую частоту?</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">Тачпад</string>
   <string id="padSoftware">Управляет вводом в KDE. Аппаратная блокировка не меняется.</string>
   <string id="padUnavailable">KWin не сообщил об одном доступном тачпаде.</string>
+  <string id="padKdeOnly">Переключатель тачпада доступен только в KDE Plasma (KWin).</string>
   <string id="padApplied">KDE подтвердил изменение настроек тачпада.</string>
   <string id="padFailed">Не удалось подтвердить состояние тачпада в KDE.</string>
   <string id="lightRgb">RGB</string>

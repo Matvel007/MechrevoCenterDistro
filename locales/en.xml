@@ -215,7 +215,9 @@
   <string id="controlBusy">Wait for the previous operation to finish.</string>
   <string id="screen">Display settings</string>
   <string id="rate">Refresh rate</string>
-  <string id="noRates">Changing refresh rate requires KDE KScreen and a single active display or an independent built-in panel.</string>
+  <string id="noRates">Refresh rate control is unavailable.</string>
+  <string id="noRatesKde">Refresh rate control is available only in KDE Plasma with KScreen (kscreen-doctor) installed.</string>
+  <string id="noRatesLayout">Leave a single active display or an independent built-in panel to change the refresh rate.</string>
   <string id="singleRate">Only one refresh rate is available at this resolution.</string>
   <string id="rateHint">Select a refresh rate. The resolution stays the same.</string>
   <string id="rateQuestion">Keep the new refresh rate?</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">Touchpad</string>
   <string id="padSoftware">Controls input in KDE. Hardware locks are unaffected.</string>
   <string id="padUnavailable">KWin could not identify a single touchpad.</string>
+  <string id="padKdeOnly">The touchpad switch is available only in KDE Plasma (KWin).</string>
   <string id="padApplied">KDE confirmed the touchpad change.</string>
   <string id="padFailed">Could not verify the touchpad state in KDE.</string>
   <string id="lightRgb">RGB</string>

@@ -202,13 +202,14 @@ fn startup_set(enabled: bool, start_in_tray: bool) -> Option<StartupState> {
     (state.enabled && state.tray == start_in_tray).then_some(state)
 }
 
-async fn call(
+async fn call_with_flags(
     bus: &gio::DBusConnection,
     name: &str,
     path: &str,
     interface: &str,
     method: &str,
     args: glib::Variant,
+    flags: gio::DBusCallFlags,
 ) -> Option<glib::Variant> {
     bus.call_future(
         Some(name),
@@ -217,11 +218,59 @@ async fn call(
         method,
         Some(&args),
         None,
-        gio::DBusCallFlags::NO_AUTO_START,
+        flags,
         1500,
     )
     .await
     .ok()
+}
+
+async fn call(
+    bus: &gio::DBusConnection,
+    name: &str,
+    path: &str,
+    interface: &str,
+    method: &str,
+    args: glib::Variant,
+) -> Option<glib::Variant> {
+    call_with_flags(
+        bus,
+        name,
+        path,
+        interface,
+        method,
+        args,
+        gio::DBusCallFlags::NO_AUTO_START,
+    )
+    .await
+}
+
+async fn call_startable(
+    bus: &gio::DBusConnection,
+    name: &str,
+    path: &str,
+    interface: &str,
+    method: &str,
+    args: glib::Variant,
+) -> Option<glib::Variant> {
+    call_with_flags(
+        bus,
+        name,
+        path,
+        interface,
+        method,
+        args,
+        gio::DBusCallFlags::NONE,
+    )
+    .await
+}
+
+fn notification_flags(want_alerts: bool) -> gio::DBusCallFlags {
+    if want_alerts {
+        gio::DBusCallFlags::NONE
+    } else {
+        gio::DBusCallFlags::NO_AUTO_START
+    }
 }
 
 async fn watcher(bus: &gio::DBusConnection) -> Option<HashMap<String, glib::Variant>> {
@@ -384,7 +433,7 @@ async fn alert(message: String) -> bool {
         hints,
         -1i32,
     );
-    call(
+    call_startable(
         &bus,
         NOTIFICATIONS,
         "/org/freedesktop/Notifications",
@@ -550,18 +599,26 @@ impl Desktop {
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
             let mut error = "";
+            let old_alerts = state.alerts.get();
+            let want_alerts = match request.as_str() {
+                "init" => stored["alerts"] == true,
+                "alerts:on" => true,
+                "alerts:off" => false,
+                _ => old_alerts,
+            };
             let bus = gio::bus_get_future(gio::BusType::Session).await.ok();
             let mut has_tray = false;
             let mut has_alerts = false;
             if let Some(bus) = bus {
                 has_tray = watcher(&bus).await.is_some();
-                has_alerts = call(
+                has_alerts = call_with_flags(
                     &bus,
                     NOTIFICATIONS,
                     "/org/freedesktop/Notifications",
                     NOTIFICATIONS,
                     "GetCapabilities",
                     ().to_variant(),
+                    notification_flags(want_alerts),
                 )
                 .await
                 .is_some();
@@ -570,13 +627,6 @@ impl Desktop {
                 "startup:on" => Some(true),
                 "startup:off" => Some(false),
                 _ => None,
-            };
-            let old_alerts = state.alerts.get();
-            let want_alerts = match request.as_str() {
-                "init" => stored["alerts"] == true,
-                "alerts:on" => true,
-                "alerts:off" => false,
-                _ => old_alerts,
             };
             let old_start_in_tray = state.start_in_tray.get();
             let want_start_in_tray = match request.as_str() {
@@ -725,6 +775,20 @@ mod tests {
         assert_eq!(startup_read(), Some(empty));
         let _ = fs::remove_dir_all(
             std::env::temp_dir().join(format!("{NAME}-autostart-test-{}", std::process::id())),
+        );
+    }
+
+    #[test]
+    fn notifications_activate_only_when_requested() {
+        assert_eq!(
+            notification_flags(true),
+            gio::DBusCallFlags::NONE,
+            "notifications must be activatable for notify: and alerts:on"
+        );
+        assert_eq!(
+            notification_flags(false),
+            gio::DBusCallFlags::NO_AUTO_START,
+            "opening the app must not spawn a notification daemon"
         );
     }
 

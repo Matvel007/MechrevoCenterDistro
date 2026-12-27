@@ -215,7 +215,9 @@
   <string id="controlBusy">Espera a que termine la operación anterior.</string>
   <string id="screen">Ajustes de pantalla</string>
   <string id="rate">Frecuencia de actualización</string>
-  <string id="noRates">Cambiar la frecuencia de actualización requiere KDE KScreen y una sola pantalla activa o un panel integrado independiente.</string>
+  <string id="noRates">No se puede cambiar la frecuencia de actualización.</string>
+  <string id="noRatesKde">La frecuencia de actualización solo se puede cambiar en KDE Plasma con KScreen (kscreen-doctor) instalado.</string>
+  <string id="noRatesLayout">Deja una sola pantalla activa o un panel integrado independiente para cambiar la frecuencia de actualización.</string>
   <string id="singleRate">Solo hay una frecuencia de actualización disponible para esta resolución.</string>
   <string id="rateHint">Selecciona una frecuencia de actualización. La resolución no cambia.</string>
   <string id="rateQuestion">¿Mantener la nueva frecuencia de actualización?</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">Panel táctil</string>
   <string id="padSoftware">Controla la entrada en KDE. Los bloqueos de hardware no se ven afectados.</string>
   <string id="padUnavailable">KWin no pudo identificar un único panel táctil.</string>
+  <string id="padKdeOnly">El interruptor del panel táctil solo está disponible en KDE Plasma (KWin).</string>
   <string id="padApplied">KDE confirmó el cambio del panel táctil.</string>
   <string id="padFailed">No se pudo verificar el estado del panel táctil en KDE.</string>
   <string id="lightRgb">RGB</string>

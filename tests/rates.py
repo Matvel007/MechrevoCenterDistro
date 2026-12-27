@@ -46,3 +46,24 @@ check("keep\n", False, "rateKept", "5")
 check("", False, "rateRestored", "4")
 check("", True, "rateFailed", "6")
 check("", False, "rateRestored", "4", fail=True)
+
+# Outside KDE the provider must not run at all.
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    mode = root / "mode"
+    mode.write_text("4")
+    marker = root / "called"
+    doctor = root / "kscreen-doctor"
+    doctor.write_text(f"""#!/usr/bin/env python3
+from pathlib import Path
+Path({str(marker)!r}).write_text("called")
+""")
+    doctor.chmod(0o700)
+    env = dict(os.environ, XDG_CURRENT_DESKTOP="GNOME", FAIL="0",
+               PATH=folder + os.pathsep + os.environ["PATH"])
+    request = "panel:1:1280x720:4:[(4, 60.0), (5, 90.0), (6, 120.0)]:5"
+    guard = subprocess.run([Path("target/debug/mechrevo").resolve(), "--rate-trial", request],
+                           cwd=root, env=env, text=True, capture_output=True, timeout=10)
+    assert guard.returncode != 0 and guard.stdout.strip() == "rateFailed", guard
+    assert not marker.exists(), "kscreen-doctor started outside KDE"
+    assert mode.read_text() == "4"

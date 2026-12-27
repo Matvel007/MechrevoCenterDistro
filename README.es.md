@@ -31,10 +31,10 @@ Desarrollado y probado en el **Mechrevo Kuangshi X 2025** con **Arch Linux · KD
 - **Información del sistema** — consulta las especificaciones del dispositivo y, cuando lo pidas, el número de serie del portátil tras la autorización del administrador (no se guarda en registros ni informes).
 - **Rendimiento** — cambia entre los modos del portátil, desactiva el turbo boost de la CPU y cambia automáticamente el perfil de energía de Linux al conectar o desconectar el cargador (perfiles independientes para corriente y batería).
 - **Refrigeración** — edita las curvas de los ventiladores de CPU y GPU, activa el impulso del ventilador o vuelve al control automático.
-- **Pantalla** — ajusta el brillo y la frecuencia de actualización, o cambia entre gráficos híbridos y dedicados.
+- **Pantalla** — ajusta el brillo mediante KDE PowerDevil o la retroiluminación estándar de Linux, cambia la frecuencia de actualización en KDE Plasma con KScreen o elige entre gráficos híbridos y dedicados.
 - **Teclado** — elige colores RGB, brillo y efectos, y activa o desactiva el bloqueo de Fn y Win.
-- **Controles rápidos** — activa o desactiva el panel táctil, el micrófono y la cámara.
-- **Bandeja** — inicia minimizado en la bandeja del sistema al entrar y restaura la ventana desde el icono.
+- **Controles rápidos** — activa o desactiva el panel táctil en KDE Plasma, además del micrófono y la cámara.
+- **Bandeja** — inicia minimizado en la bandeja del sistema al entrar (si el escritorio dispone de bandeja) y restaura la ventana desde el icono.
 - **Indicador en pantalla (OSD)** — pulsa el botón dedicado del chasis para cambiar entre los modos de rendimiento OEM. Un aviso muestra el nuevo modo incluso con la ventana principal cerrada.
 - **Ajustes avanzados del BIOS** — muestra u oculta el menú *CPU Advanced Performance Settings* en la BIOS tras reiniciar.
 

@@ -31,10 +31,10 @@ Entwickelt und getestet auf dem **Mechrevo Kuangshi X 2025** mit **Arch Linux ·
 - **Systeminformationen** — Gerätedaten anzeigen und auf Anfrage die Seriennummer des Notebooks nach Administratorbestätigung abrufen (sie wird nicht in Protokolle oder Berichte geschrieben).
 - **Leistung** — Laptop-Modi wechseln, CPU-Turbo-Boost deaktivieren und das Linux-Energieprofil automatisch wechseln, wenn das Netzteil angeschlossen oder getrennt wird (separate Profile für Netz- und Akkubetrieb).
 - **Kühlung** — Lüfterkurven für CPU und GPU bearbeiten, Lüfter-Boost aktivieren oder zur automatischen Steuerung zurückkehren.
-- **Anzeige** — Helligkeit und Bildwiederholrate anpassen oder zwischen hybrider und dedizierter Grafik wechseln.
+- **Anzeige** — Helligkeit über KDE PowerDevil oder die Standard-Hintergrundbeleuchtung von Linux, Bildwiederholrate in KDE Plasma mit KScreen oder Wechsel zwischen hybrider und dedizierter Grafik.
 - **Tastatur** — RGB-Farben, Helligkeit und Effekte wählen sowie Fn- und Win-Sperre umschalten.
-- **Schnellzugriff** — Touchpad, Mikrofon und Kamera ein- oder ausschalten.
-- **Infobereich** — beim Anmelden minimiert im Infobereich starten und das Fenster über das Symbol wiederherstellen.
+- **Schnellzugriff** — Touchpad in KDE Plasma sowie Mikrofon und Kamera ein- oder ausschalten.
+- **Infobereich** — beim Anmelden minimiert im Infobereich starten (sofern die Arbeitsumgebung einen Infobereich bietet) und das Fenster über das Symbol wiederherstellen.
 - **Bildschirmanzeige (OSD)** — mit der eigenen Taste am Gehäuse zwischen den OEM-Leistungsmodi wechseln. Ein Pop-up zeigt den neuen Modus auch bei geschlossenem Hauptfenster.
 - **Erweiterte BIOS-Einstellungen** — das Menü *CPU Advanced Performance Settings* im BIOS nach einem Neustart ein- oder ausblenden.
 

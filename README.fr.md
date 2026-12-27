@@ -31,10 +31,10 @@ Développé et testé sur le **Mechrevo Kuangshi X 2025** avec **Arch Linux · K
 - **Informations système** — consultez les caractéristiques de l'appareil et, à la demande, le numéro de série du portable après autorisation administrateur (il n'est enregistré ni dans les journaux ni dans les rapports).
 - **Performances** — changez de mode du portable, désactivez le turbo boost du processeur et modifiez automatiquement le profil d'alimentation Linux lorsque le chargeur est branché ou débranché (profils secteur et batterie distincts).
 - **Refroidissement** — modifiez les courbes des ventilateurs du processeur et du GPU, activez le boost du ventilateur ou revenez au contrôle automatique.
-- **Affichage** — réglez la luminosité et la fréquence de rafraîchissement, ou passez entre graphismes hybrides et discrets.
+- **Affichage** — réglez la luminosité via KDE PowerDevil ou le rétroéclairage standard Linux, modifiez la fréquence de rafraîchissement dans KDE Plasma avec KScreen, ou passez entre graphismes hybrides et discrets.
 - **Clavier** — choisissez les couleurs RGB, la luminosité et les effets, et activez ou désactivez les verrouillages Fn et Win.
-- **Contrôles rapides** — activez ou désactivez le pavé tactile, le microphone et la caméra.
-- **Zone de notification** — démarrez réduit dans la zone de notification à la connexion et restaurez la fenêtre depuis l'icône.
+- **Contrôles rapides** — activez ou désactivez le pavé tactile dans KDE Plasma, ainsi que le microphone et la caméra.
+- **Zone de notification** — démarrez réduit dans la zone de notification à la connexion (si le bureau en fournit une) et restaurez la fenêtre depuis l'icône.
 - **Affichage à l'écran (OSD)** — appuyez sur la touche dédiée du châssis pour changer de mode de performance OEM. Une notification affiche le nouveau mode même lorsque la fenêtre principale est fermée.
 - **Paramètres BIOS avancés** — affichez ou masquez le menu *CPU Advanced Performance Settings* dans le BIOS après un redémarrage.
 

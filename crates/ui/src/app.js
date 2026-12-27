@@ -456,6 +456,10 @@ function showRates(next) {
   if (!box || $("#rateDialog")) return;
   if (next?.token && next.token === rates?.token && box.children.length) return;
   rates = next;
+  if (rates?.unavailable) {
+    box.innerHTML = `<p>${t(rates.unavailable === "kdeOnly" ? "noRatesKde" : "noRatesLayout")}</p>`;
+    return;
+  }
   const target = rates?.name ? `<p class="accent">${text(rates.name)}</p>` : "";
   if (!rates || rates.modes.length < 2) {
     box.innerHTML = target + `<p>${t(rates ? "singleRate" : "noRates")}</p>`;

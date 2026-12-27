@@ -37,6 +37,12 @@ struct Panel {
     max: i32,
 }
 
+enum KdeRead {
+    Missing,
+    Unavailable,
+    Ready(Panel),
+}
+
 fn properties(bus: &gio::DBusConnection, path: &str, interface: &str) -> Option<Props> {
     bus.call_sync(
         Some(SERVICE),
@@ -51,6 +57,23 @@ fn properties(bus: &gio::DBusConnection, path: &str, interface: &str) -> Option<
     )
     .ok()?
     .get::<(Props,)>()
+    .map(|r| r.0)
+}
+
+fn name_has_owner(bus: &gio::DBusConnection, name: &str) -> Option<bool> {
+    bus.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&(name,).to_variant()),
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        500,
+        None::<&gio::Cancellable>,
+    )
+    .ok()?
+    .get::<(bool,)>()
     .map(|r| r.0)
 }
 
@@ -121,30 +144,58 @@ fn logind_set(name: &str, target: i32) -> Result<(), &'static str> {
 }
 
 impl Panel {
-    fn read_kde() -> Option<Self> {
-        let bus = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>).ok()?;
-        let names = properties(&bus, ROOT, SERVICE)?
-            .get("DisplaysDBusNames")?
-            .get::<Vec<String>>()?;
-        let [name] = names.as_slice() else {
-            return None;
+    fn read_kde() -> KdeRead {
+        let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>) else {
+            return KdeRead::Missing;
         };
-        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-            return None;
+        if name_has_owner(&bus, SERVICE) != Some(true) {
+            return KdeRead::Missing;
+        }
+        let Some(root) = properties(&bus, ROOT, SERVICE) else {
+            return KdeRead::Unavailable;
+        };
+        let Some(names) = root
+            .get("DisplaysDBusNames")
+            .and_then(|value| value.get::<Vec<String>>())
+        else {
+            return KdeRead::Unavailable;
+        };
+        let mut selected = None;
+        for name in names {
+            if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+                return KdeRead::Unavailable;
+            }
+            let path = format!("{ROOT}/{name}");
+            let Some(props) = properties(&bus, &path, DISPLAY) else {
+                return KdeRead::Unavailable;
+            };
+            let Some(internal) = props.get("IsInternal").and_then(|v| v.get::<bool>()) else {
+                return KdeRead::Unavailable;
+            };
+            if !internal {
+                continue;
+            }
+            if selected.is_some() {
+                return KdeRead::Unavailable;
+            }
+            selected = Some((name, props));
+        }
+        let Some((name, props)) = selected else {
+            return KdeRead::Unavailable;
+        };
+        let Some(max) = props.get("MaxBrightness").and_then(|v| v.get::<i32>()) else {
+            return KdeRead::Unavailable;
+        };
+        let Some(level) = props.get("Brightness").and_then(|v| v.get::<i32>()) else {
+            return KdeRead::Unavailable;
+        };
+        if max <= 0 || !(0..=max).contains(&level) {
+            return KdeRead::Unavailable;
         }
         let path = format!("{ROOT}/{name}");
-        let props = properties(&bus, &path, DISPLAY)?;
-        if !props.get("IsInternal")?.get::<bool>()? {
-            return None;
-        }
-        let max = props.get("MaxBrightness")?.get::<i32>()?;
-        let level = props.get("Brightness")?.get::<i32>()?;
-        if max <= 0 || !(0..=max).contains(&level) {
-            return None;
-        }
-        Some(Self {
+        KdeRead::Ready(Self {
             backend: Backend::Kde { bus, path },
-            name: name.clone(),
+            name,
             level,
             max,
         })
@@ -196,11 +247,19 @@ impl Panel {
     }
 
     fn read_sysfs() -> Option<Self> {
+        #[cfg(test)]
+        if let Some(root) = std::env::var_os("MECHREVO_TEST_SYSFS") {
+            return Self::read_sysfs_at(Path::new(&root));
+        }
         Self::read_sysfs_at(Path::new(BACKLIGHT_ROOT))
     }
 
     fn read() -> Option<Self> {
-        Self::read_kde().or_else(Self::read_sysfs)
+        match Self::read_kde() {
+            KdeRead::Ready(panel) => Some(panel),
+            KdeRead::Missing => Self::read_sysfs(),
+            KdeRead::Unavailable => None,
+        }
     }
 
     fn token(&self) -> String {
@@ -233,7 +292,10 @@ impl Panel {
                     None::<&gio::Cancellable>,
                 )
                 .map_err(|e| super::control::error(e, FAILED))?;
-                let after = Self::read_kde().ok_or(FAILED)?;
+                let after = match Self::read_kde() {
+                    KdeRead::Ready(panel) => panel,
+                    _ => return Err(FAILED),
+                };
                 if after.name == self.name && after.max == self.max && after.level == target {
                     Ok(())
                 } else {
@@ -378,10 +440,47 @@ fn service_contract() {
         return;
     };
     assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), addr);
+    assert_eq!(snapshot()["token"], "screen:200:100");
+    assert_eq!(Panel::read().unwrap().name, "screen");
     assert_eq!(apply("screen:200:99:55"), Err(FAILED));
     assert_eq!(apply("screen:200:100:0"), Err(FAILED));
     assert_eq!(apply("screen:200:100:60"), Err("denied"));
     assert_eq!(apply("screen:200:100:70"), Err(FAILED));
+}
+
+#[cfg(test)]
+#[test]
+fn kde_ambiguous_contract() {
+    let Ok(addr) = std::env::var("MECHREVO_TEST_BUS") else {
+        return;
+    };
+    assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), addr);
+    assert!(Panel::read().is_none());
+    assert_eq!(snapshot(), Value::Null);
+    assert_eq!(apply("screen:200:100:25"), Err(UNAVAILABLE));
+}
+
+#[cfg(test)]
+#[test]
+fn fallback_contract() {
+    let Ok(root) = std::env::var("MECHREVO_TEST_SYSFS") else {
+        return;
+    };
+    assert_eq!(
+        std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(),
+        std::env::var("MECHREVO_TEST_BUS").unwrap()
+    );
+    let panel = Panel::read().expect("standard Linux backlight fallback");
+    assert_eq!(panel.name, "nvidia_0");
+    let token = panel.token();
+    assert_eq!(token, "sysfs:nvidia_0:200:100");
+    assert_eq!(apply(&format!("{token}:75")), Err("denied"));
+    assert_eq!(apply(&format!("{token}:25")), Ok(()));
+    assert_eq!(Panel::read().unwrap().token(), "sysfs:nvidia_0:200:50");
+    assert_eq!(
+        read_number(&Path::new(&root).join("nvidia_0/brightness")),
+        Some(50)
+    );
 }
 
 #[cfg(test)]

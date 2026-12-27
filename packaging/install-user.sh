@@ -76,4 +76,11 @@ StartupWMClass=$id
 Terminal=false
 Categories=Settings;HardwareSettings;
 EOF
-if command -v kbuildsycoca6 >/dev/null; then kbuildsycoca6; fi
+if command -v update-desktop-database >/dev/null; then
+    update-desktop-database "$data/applications" || true
+fi
+if command -v kbuildsycoca6 >/dev/null; then
+    kbuildsycoca6 || true
+elif command -v kbuildsycoca5 >/dev/null; then
+    kbuildsycoca5 || true
+fi

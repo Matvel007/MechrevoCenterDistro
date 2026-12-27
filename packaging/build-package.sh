@@ -115,11 +115,11 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version-14
+Version: $version-15
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
 Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod
-Recommends: libkscreen-bin | libkf6screen-bin | libkf5screen-bin
+Suggests: libkscreen-bin | libkf6screen-bin | libkf5screen-bin
 Description: MECHREVO laptop control center
 EOF
         dpkg-deb --root-owner-group --build "$stage" "$out/"

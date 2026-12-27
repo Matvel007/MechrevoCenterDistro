@@ -215,7 +215,9 @@
   <string id="controlBusy">请等待上一个操作完成。</string>
   <string id="screen">显示设置</string>
   <string id="rate">刷新率</string>
-  <string id="noRates">更改刷新率需要 KDE KScreen，且仅启用一台显示器或使用非镜像的内置屏幕。</string>
+  <string id="noRates">无法更改刷新率。</string>
+  <string id="noRatesKde">刷新率只能在安装了 KScreen（kscreen-doctor）的 KDE Plasma 中更改。</string>
+  <string id="noRatesLayout">请仅保留一台活动显示器或非镜像的内置屏幕以更改刷新率。</string>
   <string id="singleRate">当前分辨率下只有一种刷新率。</string>
   <string id="rateHint">选择刷新率，分辨率保持不变。</string>
   <string id="rateQuestion">保留新的刷新率？</string>
@@ -247,6 +249,7 @@
   <string id="lightTouchpad">触控板</string>
   <string id="padSoftware">控制 KDE 中的输入，不影响硬件锁定。</string>
   <string id="padUnavailable">KWin 无法确定唯一的触控板。</string>
+  <string id="padKdeOnly">触控板开关仅在 KDE Plasma（KWin）中可用。</string>
   <string id="padApplied">KDE 已确认触控板设置更改。</string>
   <string id="padFailed">无法确认 KDE 中的触控板状态。</string>
   <string id="lightRgb">RGB</string>

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::{
     cell::{Cell, RefCell},
     io::{BufRead, BufReader, Write},
+    path::PathBuf,
     process::{ChildStdin, Command, Stdio},
     rc::Rc,
     sync::mpsc,
@@ -27,7 +28,7 @@ struct Screen {
     active: u32,
 }
 
-fn doctor(arg: &str) -> Option<Vec<u8>> {
+fn provider() -> Option<(PathBuf, PathBuf)> {
     if !std::env::var("XDG_CURRENT_DESKTOP")
         .ok()?
         .split(':')
@@ -37,18 +38,33 @@ fn doctor(arg: &str) -> Option<Vec<u8>> {
     }
     let timeout = super::control::find_program("timeout")?;
     let doctor = super::control::find_program("kscreen-doctor")?;
-    let result = Command::new(timeout)
+    Some((timeout, doctor))
+}
+
+fn run_doctor(provider: &(PathBuf, PathBuf), arg: &str) -> Option<Vec<u8>> {
+    let result = Command::new(&provider.0)
         .args(["-k", "1", "3"])
-        .arg(doctor)
+        .arg(&provider.1)
         .arg(arg)
         .output()
         .ok()?;
     result.status.success().then_some(result.stdout)
 }
 
+fn doctor(arg: &str) -> Option<Vec<u8>> {
+    run_doctor(&provider()?, arg)
+}
+
 impl Screen {
+    fn read_result() -> Result<Self, &'static str> {
+        let provider = provider().ok_or("kdeOnly")?;
+        let output = run_doctor(&provider, "-j").ok_or("layout")?;
+        let config = serde_json::from_slice(&output).map_err(|_| "layout")?;
+        Self::parse(&config).ok_or("layout")
+    }
+
     fn read() -> Option<Self> {
-        Self::parse(&serde_json::from_slice(&doctor("-j")?).ok()?)
+        Self::read_result().ok()
     }
 
     fn parse(config: &Value) -> Option<Self> {
@@ -135,11 +151,12 @@ impl Screen {
 }
 
 fn snapshot() -> Value {
-    Screen::read().map_or(Value::Null, |s| {
-        json!({
+    match Screen::read_result() {
+        Ok(s) => json!({
             "token":s.token(), "active":s.active, "modes":s.modes, "name":s.name
-        })
-    })
+        }),
+        Err(reason) => json!({"unavailable": reason}),
+    }
 }
 
 fn trial(request: &str) -> &'static str {
@@ -230,7 +247,7 @@ impl Rates {
             super::logging::event(
                 "refresh_rate_query_finished",
                 json!({
-                    "request_id": request_id, "available": !value.is_null()
+                    "request_id": request_id, "available": value.get("unavailable").is_none()
                 }),
             );
             js(&web, &format!("showRates({value})"));

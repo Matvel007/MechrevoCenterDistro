@@ -12,7 +12,7 @@ case "$ID" in
             libgtk-3-dev libwebkit2gtk-4.1-dev libgtk-layer-shell-dev libsystemd-dev desktop-file-utils
         ;;
     fedora)
-        dnf install -y gcc make file rpm-build pkgconf-pkg-config gtk3-devel \
+        dnf install -y --setopt=install_weak_deps=False gcc make file rpm-build pkgconf-pkg-config gtk3-devel \
             webkit2gtk4.1-devel gtk-layer-shell-devel systemd-devel desktop-file-utils
         ;;
     arch)
@@ -30,7 +30,7 @@ export PATH="/opt/rust/bin:$PATH"
 runuser -u builder -- sh packaging/build-package.sh
 case "$ID" in
     debian|ubuntu) apt-get install -y --no-install-recommends ./target/packages/*.deb ;;
-    fedora) dnf install -y ./target/packages/*/*.rpm ;;
+    fedora) dnf install -y --setopt=install_weak_deps=False ./target/packages/*/*.rpm ;;
     arch) pacman -U --noconfirm target/packages/*.pkg.tar.zst ;;
 esac
 sh packaging/smoke-check.sh /

@@ -249,6 +249,10 @@
   padDone("padFailed");
   measure({...originalData,pad:{...pad,writable:false,enabled:false}});
   if (!padButton().disabled || padButton().getAttribute("aria-checked") !== "false") return "pad read-only";
+  measure({...originalData,pad:{reason:"padKdeOnly"}});
+  if (padButton() || !main.textContent.includes(t("padKdeOnly"))) return "pad KDE-only reason";
+  measure({...originalData,pad:{reason:"padUnavailable"}});
+  if (padButton() || !main.textContent.includes(t("padUnavailable"))) return "pad unavailable reason";
   measure({...originalData,pad:null});
   if (padButton()) return "pad removed";
   const mic = {index:42,label:"USB <test>",muted:false};
@@ -500,6 +504,10 @@
   if ($('[data-live="panelGpu"] strong').textContent !== t("none")) return "stale panel GPU";
   showRates(null);
   if ($("#rates button") || !$("#rates").textContent.includes(t("noRates"))) return "no rate provider";
+  showRates({unavailable: "kdeOnly"});
+  if ($("#rates button") || !$("#rates").textContent.includes(t("noRatesKde"))) return "KDE-only rate provider";
+  showRates({unavailable: "layout"});
+  if ($("#rates button") || !$("#rates").textContent.includes(t("noRatesLayout"))) return "rate layout reason";
   showRates({
     token: "screen",
     active: 7,

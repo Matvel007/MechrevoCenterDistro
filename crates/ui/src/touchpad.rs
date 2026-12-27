@@ -36,6 +36,23 @@ struct Pad {
     writable: bool,
 }
 
+fn has_owner(bus: &gio::DBusConnection, name: &str) -> bool {
+    bus.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&(name,).to_variant()),
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        500,
+        None::<&gio::Cancellable>,
+    )
+    .ok()
+    .and_then(|reply| reply.get::<(bool,)>())
+    .is_some_and(|(owner,)| owner)
+}
+
 fn read(bus: &gio::DBusConnection) -> Option<Pad> {
     let (names,) = call(
         bus,
@@ -48,24 +65,42 @@ fn read(bus: &gio::DBusConnection) -> Option<Pad> {
     .get::<(Vec<String>,)>()?;
     let mut pad = None;
     for name in names {
-        name.strip_prefix("event")?.parse::<u32>().ok()?;
-        let path = format!("{ROOT}/{name}");
-        let (props,) = call(bus, &path, PROPS, "GetAll", Some(&(DEVICE,).to_variant()))
-            .ok()?
-            .get::<(HashMap<String, glib::Variant>,)>()?;
-        if !props.get("touchpad")?.get::<bool>()? {
+        let Some(number) = name.strip_prefix("event") else {
+            continue;
+        };
+        if number.parse::<u32>().is_err() {
             continue;
         }
-        if pad.is_some() || props.get("sysName")?.str()? != name {
+        let path = format!("{ROOT}/{name}");
+        let Ok(reply) = call(bus, &path, PROPS, "GetAll", Some(&(DEVICE,).to_variant())) else {
+            continue;
+        };
+        let Some((props,)) = reply.get::<(HashMap<String, glib::Variant>,)>() else {
+            continue;
+        };
+        if !props
+            .get("touchpad")
+            .and_then(|value| value.get::<bool>())
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        if pad.is_some()
+            || props.get("sysName").and_then(|value| value.str()) != Some(name.as_str())
+        {
             return None;
         }
-        let vendor = props.get("vendor")?.get::<u32>()?;
-        let product = props.get("product")?.get::<u32>()?;
+        let vendor = props.get("vendor").and_then(|value| value.get::<u32>())?;
+        let product = props.get("product").and_then(|value| value.get::<u32>())?;
+        let enabled = props.get("enabled").and_then(|value| value.get::<bool>())?;
+        let writable = props
+            .get("supportsDisableEvents")
+            .and_then(|value| value.get::<bool>())?;
         pad = Some(Pad {
             path,
             token: format!("{name}:{vendor}:{product}"),
-            enabled: props.get("enabled")?.get()?,
-            writable: props.get("supportsDisableEvents")?.get()?,
+            enabled,
+            writable,
         });
     }
     pad
@@ -76,8 +111,14 @@ fn session() -> Option<gio::DBusConnection> {
 }
 
 pub fn snapshot() -> Value {
-    session().and_then(|bus| read(&bus)).map_or(
-        Value::Null,
+    let Some(bus) = session() else {
+        return json!({"reason": "padKdeOnly"});
+    };
+    if !has_owner(&bus, "org.kde.KWin") {
+        return json!({"reason": "padKdeOnly"});
+    }
+    read(&bus).map_or(
+        json!({"reason": "padUnavailable"}),
         |p| json!({"token":p.token,"enabled":p.enabled,"writable":p.writable}),
     )
 }
@@ -102,6 +143,16 @@ pub fn apply(request: &str) -> Result<(), &'static str> {
     } else {
         Err(FAILED)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn service_contract() {
+    let Ok(addr) = std::env::var("MECHREVO_TEST_BUS") else {
+        return;
+    };
+    assert_eq!(std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap(), addr);
+    assert_eq!(snapshot(), json!({"reason": "padKdeOnly"}));
 }
 
 #[cfg(test)]
