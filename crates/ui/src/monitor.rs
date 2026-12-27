@@ -146,10 +146,6 @@ impl Reader {
         let additional = full || message == "sample:additional";
         let resume = message == "sample:resume";
         let request_id = super::logging::request_id();
-        super::logging::event(
-            "monitor_request_start",
-            serde_json::json!({"request_id": request_id, "kind": message, "full": full}),
-        );
         let Some(mut sampler) = self.sampler.take() else {
             if resume {
                 self.pending.set(Some("sample:resume"));
@@ -229,14 +225,6 @@ impl Reader {
                     return;
                 }
             };
-            super::logging::event(
-                "monitor_request_finish",
-                serde_json::json!({
-                    "request_id": request_id,
-                    "cpu": data.get("cpu").is_some(),
-                    "gpus": data.get("gpus").and_then(Value::as_array).map_or(0, Vec::len),
-                }),
-            );
             slot.set(Some(sampler));
             let data = {
                 let mut stored = cache.borrow_mut();

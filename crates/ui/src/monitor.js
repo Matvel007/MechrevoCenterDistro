@@ -361,28 +361,6 @@ function logPowerSnapshot(resumed) {
     `${t("linux")}: ${profileName()}`,
   ].join(" · "));
 }
-function logStateChanges(previous, next, resumed) {
-  if (!previous || !next) return;
-  const changes = [];
-  const add = (name, before, after) => {
-    if (JSON.stringify(before) !== JSON.stringify(after))
-      changes.push(`${name}: ${before ?? t("none")} → ${after ?? t("none")}`);
-  };
-  add("AC/DC", previous.power?.online == null ? null : (previous.power.online ? "AC" : "battery"),
-    next.power?.online == null ? null : (next.power.online ? "AC" : "battery"));
-  add(t("linux"), previous.profile, next.profile);
-  add(t("rate"), previous.hz == null ? null : t("hz", fmt(previous.hz, 2)),
-    next.hz == null ? null : t("hz", fmt(next.hz, 2)));
-  add(t("oemMode"), previous.oemMode, next.oemMode);
-  add("PWM", previous.pwm?.join?.("/") ?? previous.pwm, next.pwm?.join?.("/") ?? next.pwm);
-  add("RPM", previous.fans?.join?.("/") ?? previous.fans, next.fans?.join?.("/") ?? next.fans);
-  add("GPU", previous.gpus?.map?.(g => `${g.load ?? "?"}%`).join(","),
-    next.gpus?.map?.(g => `${g.load ?? "?"}%`).join(","));
-  if (JSON.stringify(previous.keyboard) !== JSON.stringify(next.keyboard))
-    changes.push(t("keyboard"));
-  if (changes.length)
-    log(`${resumed ? t("resumed") + ": " : ""}${changes.join(" · ")}`, "INFO", "state.readback");
-}
 function measure(next, resumed = false) {
   clearTimeout(expiry);
   const changed = next?.power.online != null && next.power.online !== lastOnline;
@@ -390,9 +368,7 @@ function measure(next, resumed = false) {
   const keyboardChanged = data?.keyboard?.token !== next?.keyboard?.token ||
     data?.keyboard?.writable !== next?.keyboard?.writable;
   const hadChargeControls = hasChargeControls();
-  const previousData = data;
   data = next;
-  logStateChanges(previousData, next, resumed);
   if (next && pendingPage) {
     const target = pendingPage;
     pendingPage = null;
