@@ -317,7 +317,7 @@ const regions = {
     const hint = !state
       ? t("turboUnavailable")
       : canChange
-        ? `${t(enabled ? "turboEnabled" : "turboDisabled")} · ${t("turboResetHint")}`
+        ? t(enabled ? "turboEnabled" : "turboDisabled")
         : t(state.access === "readOnly" ? "turboReadOnly" : "turboUnavailable");
     const control = `<button role="switch" aria-label="${t("turboDisable")}" aria-checked="${state ? !enabled : false}" data-action="turbo" ${turboBusy || !canChange ? "disabled" : ""}></button>`;
     return line(`<div>${t("turboDisable")}<p>${hint}</p></div>`, control, "row");

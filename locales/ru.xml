@@ -98,7 +98,6 @@
   <string id="turboDisable">Отключить турбо-разгон</string>
   <string id="turboEnabled">Турбо-разгон включён</string>
   <string id="turboDisabled">Турбо-разгон выключен · базовая частота</string>
-  <string id="turboResetHint">Сохраняется после перезагрузки.</string>
   <string id="turboUnavailable">Linux не предоставляет управление турбо-разгоном или оно недоступно.</string>
   <string id="turboReadOnly">Турбо-разгон виден, но для изменения нужен проверенный системный помощник.</string>
   <string id="turboApplied">Настройка турбо-разгона подтверждена</string>

@@ -98,7 +98,6 @@
   <string id="turboDisable">关闭睿频加速</string>
   <string id="turboEnabled">睿频加速已开启</string>
   <string id="turboDisabled">睿频加速已关闭 · 基础频率</string>
-  <string id="turboResetHint">重启后保持该设置。</string>
   <string id="turboUnavailable">Linux 未提供睿频控制或当前不可用。</string>
   <string id="turboReadOnly">可以看到睿频状态，但更改需要经过验证的系统帮助程序。</string>
   <string id="turboApplied">睿频设置已确认</string>
