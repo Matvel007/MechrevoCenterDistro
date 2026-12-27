@@ -346,7 +346,7 @@
   <string id="quick">Быстрый доступ</string>
   <string id="query">Введите название настройки</string>
   <string id="empty">Ничего не найдено</string>
-  <string id="log">Журнал текущего сеанса</string>
+  <string id="log">Журнал приложения</string>
   <string id="clear">Очистить журнал</string>
   <string id="copy">Скопировать весь журнал</string>
   <string id="copyReport">Скопировать отчёт</string>

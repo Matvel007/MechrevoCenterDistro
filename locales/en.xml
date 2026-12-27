@@ -346,7 +346,7 @@
   <string id="quick">Quick access</string>
   <string id="query">Type a setting name</string>
   <string id="empty">No matches</string>
-  <string id="log">Session log</string>
+  <string id="log">Application log</string>
   <string id="clear">Clear log</string>
   <string id="copy">Copy entire log</string>
   <string id="copyReport">Copy report</string>

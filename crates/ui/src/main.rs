@@ -46,6 +46,7 @@ fn document() -> String {
         "locale": glib::language_names().first().map(|s|s.as_str()),
         "motion": gtk::Settings::default().is_none_or(|s|s.is_gtk_enable_animations()),
         "backend":gdk::Display::default().map(|d|d.type_().name()),
+        "log": logging::console_lines(),
         "xml": {
             "ru":include_str!("../../../locales/ru.xml"),
             "en":include_str!("../../../locales/en.xml"),
@@ -255,7 +256,14 @@ fn create_window(
                 );
             }
             _ => {
-                if let Some(json) = message.strip_prefix("saveCurve:") {
+                if let Some(json) = message.strip_prefix("log:") {
+                    if !logging::ui_event(json) {
+                        logging::event(
+                            "ui_log_rejected",
+                            serde_json::json!({"length": json.len()}),
+                        );
+                    }
+                } else if let Some(json) = message.strip_prefix("saveCurve:") {
                     curves::save(&w, &web, json);
                 } else if let Some(json) = message.strip_prefix("applyCurve:") {
                     curves::apply(&web, json);
@@ -502,7 +510,7 @@ mod tests {
                 importCurve({version:1,source:'test',cpu:[{up:55,down:48,duty:61}],gpu:[{up:67,down:50,duty:72}]});
                 const bridge = window.webkit.messageHandlers.ui, post = bridge.postMessage;
                 let message;
-                bridge.postMessage = m => message = m;
+                bridge.postMessage = m => { if (!m.startsWith("log:")) message = m; };
                 try {
                     $('[data-action="saveCurve"]').click();
                     curveSaved(null);

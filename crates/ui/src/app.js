@@ -56,6 +56,7 @@ const t = (id, n) => {
   return s.replace("{n}", n);
 };
 const esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const logHistory = Array.isArray(app.log) ? app.log.filter((line) => typeof line === "string") : [];
 const events = [];
 let logFilter = { level: "all", component: "", query: "" };
 let logRequest = 0;
@@ -64,7 +65,8 @@ function log(message, level = "INFO", component = page || "ui") {
   const requestId = `ui-${++logRequest}`;
   const timestamp = new Date().toISOString();
   events.push(`${timestamp}  ${level}  ${component}  ${requestId}  ${message}`);
-  if (events.length > 2000) events.shift();
+  if (events.length > 10000) events.shift();
+  send("log:" + JSON.stringify([level, component, requestId, message]));
   if (page === "console" && $("#log")) showLog();
 }
 let toastTimer;
@@ -824,10 +826,13 @@ function parseLog(line) {
     ? { timestamp: match[1], level: match[2], component: match[3], requestId: match[4], message: match[5] }
     : { timestamp: "", level: "", component: "", requestId: "", message: line };
 }
+function allEvents() {
+  return logHistory.concat(events);
+}
 function filteredEvents() {
   const query = logFilter.query.trim().toLocaleLowerCase();
   const component = logFilter.component.trim().toLocaleLowerCase();
-  return events.filter((line) => {
+  return allEvents().filter((line) => {
     const item = parseLog(line);
     return (logFilter.level === "all" || item.level === logFilter.level)
       && (!component || item.component.toLocaleLowerCase().includes(component))
@@ -836,9 +841,10 @@ function filteredEvents() {
 }
 function showLog() {
   const pre = $("#log");
-  pre.textContent = filteredEvents().join("\n") || t(events.length ? "noFilteredEvents" : "noEvents");
+  const count = logHistory.length + events.length;
+  pre.textContent = filteredEvents().join("\n") || t(count ? "noFilteredEvents" : "noEvents");
   pre.scrollTop = pre.scrollHeight;
-  document.querySelectorAll(".actions button").forEach((b) => (b.disabled = !events.length));
+  document.querySelectorAll(".actions button").forEach((b) => (b.disabled = !count));
   const level = $("#logLevel");
   const component = $("#logComponent");
   const query = $("#logSearch");
@@ -1151,6 +1157,7 @@ document.addEventListener("click", (e) => {
       back();
       break;
     case "clear":
+      logHistory.length = 0;
       events.length = 0;
       logFilter = { level: "all", component: "", query: "" };
       showLog();
@@ -1162,7 +1169,9 @@ document.addEventListener("click", (e) => {
       send("diagnosticsExport");
       break;
     case "copy":
-      send("copy:" + (page === "report" ? reportSnapshot : filteredEvents().join("\n")));
+      send("copy:" + (page === "report"
+        ? reportSnapshot
+        : `${allEvents().join("\n")}\n\n${t("report")}\n${reportText()}`));
       notify("copied");
       break;
     case "reset":

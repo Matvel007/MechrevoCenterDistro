@@ -145,7 +145,7 @@
   {
     const handler = window.webkit.messageHandlers.ui, post = handler.postMessage;
     let request;
-    handler.postMessage = m => request = m;
+    handler.postMessage = m => { if (!m.startsWith("log:")) request = m; };
     try {
       measure({...originalData, oemMode:"balanced", oemModes:["balanced","performance"]});
       $('[data-action="applyCurve"]').click();
@@ -230,7 +230,7 @@
   let rateRequests = 0;
   bridge.postMessage = (message) => {
     if (message === "rates") rateRequests++;
-    if (!message.startsWith("drag:")) copied = message;
+    if (!message.startsWith("drag:") && !message.startsWith("log:")) copied = message;
   };
   go("general");
   $('[data-tab="general:quick"]').click();
@@ -336,8 +336,11 @@
   if (boost() || !$('[data-toggle="boost"]')?.disabled) return "boost disappeared";
   measure(originalData);
   go("console");
+  const copyExpected = "copy:" + allEvents().join("\n") + "\n\n" + t("report") + "\n" + reportText();
   $('[data-action="copy"]').click();
-  if (copied !== "copy:" + $("#log").textContent) return "copy";
+  if (copied !== copyExpected || !copied.includes("filterable info") ||
+      !copyExpected.includes(t("report")) || !copyExpected.includes(t("model")))
+    return "copy";
   go("report");
   const preview = $("#log").textContent;
   measure({ ...originalData, model: "after preview" });
@@ -556,12 +559,12 @@
   bridge.postMessage = original;
   go("console");
   $('[data-action="clear"]').click();
-  if (events.length || !$('[data-action="copy"]').disabled) return "clear";
+  if (logHistory.length || events.length || !$('[data-action="copy"]').disabled) return "clear";
   go("settings");
   const motion = prefs.motion;
   $('[data-toggle="motion"]').click();
   bridge.postMessage = (message) => {
-    if (!message.startsWith("drag:")) copied = message;
+    if (!message.startsWith("drag:") && !message.startsWith("log:")) copied = message;
   };
   $('[data-toggle="startup"]').click();
   if (copied !== "desktop:startup:on" || prefs.startup !== false) return "autostart request";
@@ -590,7 +593,7 @@
   const turboSwitch = $('[data-action="turbo"]');
   if (!turboSwitch || turboSwitch.disabled || turboSwitch.getAttribute("aria-checked") !== "false")
     return "turbo state";
-  bridge.postMessage = (message) => { if (!message.startsWith("drag:")) copied = message; };
+  bridge.postMessage = (message) => { if (!message.startsWith("drag:") && !message.startsWith("log:")) copied = message; };
   turboSwitch.click();
   if (copied !== "turbo:[true,false]" || !turboSwitch.disabled) return "turbo request";
   turboDone("turboFailed");
@@ -608,7 +611,7 @@
   go("system");
   const serialButton = $('[data-action="readSerial"]');
   if (!serialButton || !serialButton.textContent.includes(t("serialShow"))) return "serial action";
-  bridge.postMessage = (message) => { if (!message.startsWith("drag:")) copied = message; };
+  bridge.postMessage = (message) => { if (!message.startsWith("drag:") && !message.startsWith("log:")) copied = message; };
   serialButton.click();
   if (copied !== "serial:read" || !serialButton.disabled) return "serial request";
   serialDone({ ok: false, reason: "denied" });

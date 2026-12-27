@@ -313,7 +313,7 @@
   <string id="quick">快速访问</string>
   <string id="query">输入设置名称</string>
   <string id="empty">没有匹配项</string>
-  <string id="log">本次会话日志</string>
+  <string id="log">应用日志</string>
   <string id="clear">清空日志</string>
   <string id="copy">复制全部日志</string>
   <string id="copyReport">复制报告</string>
