@@ -6,6 +6,7 @@ ConditionPathExistsGlob=/sys/bus/platform/devices/INOU0000:*
 [Service]
 Type=simple
 ExecCondition=/usr/lib/mechrevo/oem --prepare-driver
+ExecStartPre=-/usr/lib/mechrevo/charge --restore
 ExecStart=/usr/lib/mechrevo/oem
 RuntimeDirectory=mechrevo
 RuntimeDirectoryMode=0755

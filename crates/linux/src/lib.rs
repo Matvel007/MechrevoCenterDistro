@@ -37,7 +37,7 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
 
 pub use graphics::Gpu;
 pub use lighting::Zone;
-pub use power::{set_charging, Battery, Power, CHARGE_HELPER};
+pub use power::{charging_value, set_charging, Battery, Power, CHARGE_HELPER};
 pub use sensors::{Fan, FanControl};
 
 // Access belongs to one operation. Only a verified writer may report Writable.

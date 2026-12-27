@@ -231,6 +231,14 @@ pub fn set_charging(id: &str, op: &str, before: &str, value: &str) -> Result<(),
     apply(Path::new("/"), id, op, before, value)
 }
 
+pub fn charging_value(id: &str, op: &str) -> Option<String> {
+    scan(Path::new("/"), &mut vec![])
+        .batteries
+        .into_iter()
+        .find(|b| b.id == id)?
+        .setting(op)
+}
+
 fn apply(root: &Path, id: &str, op: &str, before: &str, value: &str) -> Result<(), &'static str> {
     let mut features = Vec::new();
     let pack = scan(root, &mut features)
