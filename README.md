@@ -8,6 +8,7 @@
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00796B" alt="License: MIT"></a>
+  <a href="LICENSES/GPL-2.0-only.txt"><img src="https://img.shields.io/badge/Driver-GPL--2.0--only-00796B" alt="Kernel driver: GPL-2.0-only"></a>
 </p>
 
 An independent Linux control center for MECHREVO laptops. Switch performance modes, tune fan curves and adjust keyboard lighting from one window.
@@ -24,7 +25,7 @@ Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux ·
 ## Features
 
 - **Monitoring** — track CPU and GPU temperatures, memory usage, fan speeds and battery health.
-- **Performance** — switch laptop modes and set separate Linux power profiles for AC and battery.
+- **Performance** — switch laptop modes and automatically change the Linux power profile when the charger is connected or disconnected (separate AC and battery profiles).
 - **Cooling** — edit CPU and GPU fan curves, enable Fan Boost or return to automatic control.
 - **Display** — adjust brightness and refresh rate, or switch between hybrid and dedicated graphics.
 - **Keyboard** — choose RGB colors, brightness and effects, and toggle Fn Lock and Win Lock.
@@ -44,6 +45,12 @@ For Debian, Ubuntu and Fedora, download the package from [Releases](https://gith
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
 
 Install matching kernel headers before the package, then reboot. The OEM service loads the INOU driver automatically on compatible hardware. To report a problem, use **Console → Export diagnostics**.
+
+## License
+
+The application and userspace code are licensed under the **MIT License** — see [LICENSE](LICENSE).
+
+The `mechrevo_inou` Linux kernel module (sources in `driver/` and `crates/oem/driver/`) is licensed under **GPL-2.0-only** — see [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt) and the SPDX headers in the driver sources.
 
 ---
 

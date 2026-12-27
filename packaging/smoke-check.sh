@@ -8,6 +8,7 @@ check_elf() {
 }
 check_elf "$root/usr/bin/mechrevo"
 test -s "$root/usr/share/licenses/mechrevocenterdistro/LICENSE"
+test -s "$root/usr/share/licenses/mechrevocenterdistro/GPL-2.0-only.txt"
 for helper in charge mux camera oem oem-osd; do
     check_elf "$root/usr/lib/mechrevo/$helper"
 done

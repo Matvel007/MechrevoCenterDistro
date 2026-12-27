@@ -8,6 +8,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
+  <a href="LICENSES/GPL-2.0-only.txt"><img src="https://img.shields.io/badge/驱动-GPL--2.0--only-00796B" alt="内核驱动：GPL-2.0-only"></a>
 </p>
 
 专为运行 Linux 的机械革命（MECHREVO）笔记本电脑开发的第三方控制中心。在同一个窗口中即可切换性能模式、调整风扇曲线和设置键盘灯效。
@@ -24,7 +25,7 @@
 ## 主要功能
 
 - **硬件监控** — 查看 CPU 和 GPU 温度、内存占用、风扇转速及电池健康状况。
-- **性能管理** — 切换笔记本性能模式，分别为外接电源和电池供电设置 Linux 电源配置。
+- **性能管理** — 切换笔记本性能模式，并在接通或断开电源时自动切换 Linux 电源配置（可分别设置交流电和电池配置）。
 - **散热控制** — 分别调整 CPU 和 GPU 风扇曲线，开启全速散热或恢复自动控制。
 - **显示设置** — 调节亮度和刷新率，在混合显卡与独显直连模式之间切换。
 - **键盘设置** — 自定义 RGB 背光颜色、亮度和灯效，切换 Fn 锁和 Win 键锁。
@@ -44,6 +45,12 @@ Debian、Ubuntu 和 Fedora 用户请从[发布页面](https://github.com/Matvel0
 | Fedora 44 | `sudo dnf install ./mechrevocenterdistro-*.fc44.x86_64.rpm` |
 
 请先安装与内核匹配的头文件，安装软件包后重启。在兼容设备上，OEM 服务会自动加载 INOU 驱动。遇到问题时，可在**控制台 → 导出诊断信息**中收集日志。
+
+## 许可证
+
+应用及用户空间代码采用 **MIT 许可证**，详见 [LICENSE](LICENSE)。
+
+`mechrevo_inou` Linux 内核模块（源码位于 `driver/` 和 `crates/oem/driver/`）采用 **GPL-2.0-only 许可证**，详见 [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt) 及驱动源码中的 SPDX 声明。
 
 ---
 
