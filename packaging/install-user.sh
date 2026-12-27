@@ -65,6 +65,9 @@ cat > "$data/applications/$id.desktop" <<EOF
 Type=Application
 Name=MechrevoCenterDistro
 Comment=MECHREVO Control Center
+Comment[de]=MECHREVO Systemsteuerung
+Comment[es]=Centro de control de MECHREVO
+Comment[fr]=Centre de contrôle MECHREVO
 Comment[ru]=Центр управления MECHREVO
 Comment[zh_CN]=MECHREVO 控制中心
 Exec="$dir/mechrevo"

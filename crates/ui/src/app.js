@@ -20,10 +20,24 @@ const dict = Object.fromEntries(
     ),
   ]),
 );
-const languages = { ru: "Русский", en: "English", "zh-CN": "简体中文" };
-const locale = app.locale || navigator.language;
+const languages = {
+  ru: "Русский",
+  en: "English",
+  de: "Deutsch",
+  es: "Español",
+  fr: "Français",
+  "zh-CN": "简体中文",
+};
+const defaultLanguage = (tag) => {
+  const value = String(tag || "en").toLowerCase();
+  return (
+    Object.keys(languages).find((code) =>
+      code === "zh-CN" ? value.startsWith("zh") : value.startsWith(code),
+    ) || "en"
+  );
+};
 const prefs = {
-  lang: /^ru/i.test(locale) ? "ru" : /^zh/i.test(locale) ? "zh-CN" : "en",
+  lang: defaultLanguage(app.locale || navigator.language),
   motion: true,
   interval: 2,
   startup: false,

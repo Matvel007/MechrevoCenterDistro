@@ -36,6 +36,9 @@ fn title(prefs: &Value, mode: &str) -> String {
         .or_else(|| languages.first().map(|s| s.as_str()));
     let xml = match lang.unwrap_or_default().get(..2) {
         Some("ru") => include_str!("../../../locales/ru.xml"),
+        Some("de") => include_str!("../../../locales/de.xml"),
+        Some("es") => include_str!("../../../locales/es.xml"),
+        Some("fr") => include_str!("../../../locales/fr.xml"),
         Some("zh") => include_str!("../../../locales/zh-CN.xml"),
         _ => include_str!("../../../locales/en.xml"),
     };

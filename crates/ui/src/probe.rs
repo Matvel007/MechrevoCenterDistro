@@ -6,7 +6,7 @@ pub fn run() {
     let languages = gtk::glib::language_names();
     let lang = prefs["lang"]
         .as_str()
-        .filter(|s| matches!(*s, "ru" | "en" | "zh-CN"))
+        .filter(|s| matches!(*s, "ru" | "en" | "de" | "es" | "fr" | "zh-CN"))
         .or_else(|| languages.first().map(|s| s.as_str()))
         .unwrap_or("en");
     let mut monitor = Monitor::default();
@@ -22,6 +22,9 @@ pub fn run() {
 fn report(s: &Snapshot, lang: &str, profile: Option<&str>) -> String {
     let xml = match lang.split(['_', '-', '.']).next() {
         Some("ru") => include_str!("../../../locales/ru.xml"),
+        Some("de") => include_str!("../../../locales/de.xml"),
+        Some("es") => include_str!("../../../locales/es.xml"),
+        Some("fr") => include_str!("../../../locales/fr.xml"),
         Some("zh") => include_str!("../../../locales/zh-CN.xml"),
         _ => include_str!("../../../locales/en.xml"),
     };
@@ -174,7 +177,10 @@ fn missing_inventory_is_explicit() {
     for (lang, expected) in [
         ("ru_RU", "Нет данных"),
         ("zh-CN", "暂无数据"),
-        ("de", "Unavailable"),
+        ("de", "Nicht verfügbar"),
+        ("es", "No disponible"),
+        ("fr", "Indisponible"),
+        ("pt_BR", "Unavailable"),
     ] {
         let text = report(&s, lang, None);
         assert!(text.contains(expected) && !text.contains("0%") && !text.contains("{n}"));

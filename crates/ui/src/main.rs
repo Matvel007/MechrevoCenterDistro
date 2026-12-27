@@ -50,6 +50,9 @@ fn document() -> String {
         "xml": {
             "ru":include_str!("../../../locales/ru.xml"),
             "en":include_str!("../../../locales/en.xml"),
+            "de":include_str!("../../../locales/de.xml"),
+            "es":include_str!("../../../locales/es.xml"),
+            "fr":include_str!("../../../locales/fr.xml"),
             "zh-CN":include_str!("../../../locales/zh-CN.xml")
         },
         "art": {

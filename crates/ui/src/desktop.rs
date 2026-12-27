@@ -23,6 +23,9 @@ fn tray_label(id: &str) -> String {
         .unwrap_or_else(|| "en".into());
     let xml = match lang.as_str() {
         "ru" => include_str!("../../../locales/ru.xml"),
+        "de" => include_str!("../../../locales/de.xml"),
+        "es" => include_str!("../../../locales/es.xml"),
+        "fr" => include_str!("../../../locales/fr.xml"),
         "zh-CN" => include_str!("../../../locales/zh-CN.xml"),
         _ => include_str!("../../../locales/en.xml"),
     };

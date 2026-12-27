@@ -20,7 +20,7 @@ test -f "$root/usr/share/applications/$id.desktop"
 grep -q '^Exec=/usr/bin/mechrevo$' "$root/usr/share/applications/$id.desktop"
 grep -q "^Icon=$id$" "$root/usr/share/applications/$id.desktop"
 test -f "$root/usr/share/icons/hicolor/scalable/apps/$id.svg"
-for locale in en ru zh-CN; do
+for locale in en ru de es fr zh-CN; do
     cmp "locales/$locale.xml" "$root/usr/share/mechrevo/locales/$locale.xml"
 done
 for file in dkms.conf Makefile mechrevo_inou.c fan_guard.h; do

@@ -1,6 +1,13 @@
 (() => {
   try {
   const errors = [];
+  for (const [tag, expected] of [
+    ["ru_RU.UTF-8", "ru"], ["en_US.UTF-8", "en"], ["de_DE.UTF-8", "de"],
+    ["es_ES.UTF-8", "es"], ["fr_FR.UTF-8", "fr"], ["zh_CN.UTF-8", "zh-CN"],
+    ["pt_BR.UTF-8", "en"], ["C", "en"],
+  ]) {
+    if (defaultLanguage(tag) !== expected) return `system language: ${tag}`;
+  }
   const originalData = data;
   revealedSerial = null;
   serialBusy = false;

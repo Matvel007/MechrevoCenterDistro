@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fs};
 
 fn main() {
     let mut reference = None;
-    for locale in ["en", "ru", "zh-CN"] {
+    for locale in ["en", "ru", "zh-CN", "de", "es", "fr"] {
         let path = format!("../../locales/{locale}.xml");
         println!("cargo:rerun-if-changed={path}");
         let xml = fs::read_to_string(path).unwrap();

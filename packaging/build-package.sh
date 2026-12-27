@@ -46,7 +46,7 @@ install -Dm644 packaging/mechrevo-turbo.service "$stage/usr/lib/systemd/system/m
 install -Dm755 packaging/dkms-helper.sh "$stage/usr/lib/mechrevo/dkms-helper"
 install -Dm644 packaging/mechrevo.desktop "$stage/usr/share/applications/$id.desktop"
 install -Dm644 assets/mechrevo.svg "$stage/usr/share/icons/hicolor/scalable/apps/$id.svg"
-for locale in en ru zh-CN; do
+for locale in en ru de es fr zh-CN; do
     install -Dm644 "locales/$locale.xml" "$stage/usr/share/mechrevo/locales/$locale.xml"
 done
 mkdir -p "$stage/usr/src/mechrevo-inou-0.1.0"
@@ -115,7 +115,7 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version-13
+Version: $version-14
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
 Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod
