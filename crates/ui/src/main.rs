@@ -376,9 +376,10 @@ fn main() -> glib::ExitCode {
     glib::set_prgname(Some(ID));
     glib::set_application_name(NAME);
     let start_in_tray = std::env::args().skip(1).any(|arg| arg == "--tray");
+    let args: Vec<String> = std::env::args().filter(|arg| arg != "--tray").collect();
     let app = gtk::Application::new(Some(ID), Default::default());
     app.connect_activate(move |app| activate(app, start_in_tray));
-    let result = app.run();
+    let result = app.run_with_args(&args);
     logging::event(
         "process_finish",
         serde_json::json!({"exit": result.value()}),
