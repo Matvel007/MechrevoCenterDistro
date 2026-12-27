@@ -2,7 +2,7 @@
   <img src="assets/mechrevo.svg" width="104" height="104" alt="Логотип MechrevoCenterDistro">
 </p>
 
-<h1 align="center">MechrevoCenterDistro</h1>
+<h2 align="center">MechrevoCenterDistro</h2>
 
 <p align="center">
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
