@@ -1,6 +1,6 @@
 Name: mechrevocenterdistro
 Version: %{mcd_version}
-Release: 6%{?dist}
+Release: 7%{?dist}
 Summary: MECHREVO laptop control center
 License: MIT AND GPL-2.0-only
 Requires: gtk3

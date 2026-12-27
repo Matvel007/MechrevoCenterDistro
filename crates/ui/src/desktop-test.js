@@ -257,6 +257,9 @@
   video.click();
   if (copied !== 'camera:["uvc",true]' || !video.disabled || video.getAttribute("aria-checked") !== "true") return "camera pending";
   quickDone("denied");
+  measure({...originalData,camera:{...camera,enabled:false}});
+  if ($('[data-action="camera"]') !== video || video.getAttribute("aria-checked") !== "false")
+    return "switch node replaced";
   measure({...originalData,camera:{...camera,writable:false}});
   if ($('[data-action="camera"]')) return "camera missing helper";
   measure({...originalData,win:{locked:false,writable:true}});

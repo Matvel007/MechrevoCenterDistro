@@ -1090,6 +1090,7 @@ select {
   flex: none;
   transform: skew(-20deg);
   margin-right: 5px;
+  transition: background-color 0.32s ease;
 }
 [role="switch"]:before {
   content: "";

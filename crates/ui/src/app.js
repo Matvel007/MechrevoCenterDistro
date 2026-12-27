@@ -576,7 +576,8 @@ function winDone(key) {
     winBusy = false;
     const region = $('[data-live="win"]');
     if (region) {
-      region.innerHTML = region._last = regions.win();
+      region._last = null;
+      updateLive(region, regions.win());
       send("sample");
     }
   }, 1550);
@@ -964,8 +965,21 @@ function change(k, v, repaint = true) {
       state.keyboard = state.intensity > 0;
       if (state.keyboard) lastLevel = state.intensity;
     } else if (k === "keyboard") {
-      state.keyboard = v;
-      state.intensity = v ? lastLevel : 0;
+      state.keyboard = Boolean(v);
+      state.intensity = state.keyboard ? lastLevel : 0;
+      const control = $('[data-toggle="keyboard"]');
+      const checked = String(state.keyboard);
+      if (control && control.getAttribute("aria-checked") !== checked)
+        control.setAttribute("aria-checked", checked);
+      const slider = $('input[data-key="intensity"]');
+      if (slider) {
+        slider.value = state.intensity;
+        slider.style.setProperty("--pct", state.intensity + "%");
+      }
+      const label = $("#intensity");
+      if (label) label.textContent = state.intensity + "%";
+      tint();
+      return;
     } else {
       state[k] = v;
       if (k === "color") state.effect = "static";

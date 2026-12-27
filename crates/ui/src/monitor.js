@@ -112,9 +112,8 @@ function serialDone(result) {
   }
   const region = document.querySelector('[data-live="hardware"]');
   if (region) {
-    const content = regions.hardware();
-    region.innerHTML = content;
-    region._last = content;
+    region._last = null;
+    updateLive(region, regions.hardware());
   }
 }
 function hardware() {
@@ -375,6 +374,58 @@ const regions = {
   oemCards: () => oemCards(),
 };
 const live = (id, cls = "") => `<div data-live="${id}" class="${cls}">${regions[id]()}</div>`;
+const copyAttrs = (source, target) => {
+  for (const attr of [...target.attributes]) target.removeAttribute(attr.name);
+  for (const attr of source.attributes) target.setAttribute(attr.name, attr.value);
+};
+function morphNode(current, next) {
+  if (current.nodeType !== next.nodeType || current.tagName !== next.tagName) {
+    current.replaceWith(next);
+    return;
+  }
+  if (current.nodeType !== Node.ELEMENT_NODE) {
+    if (current.nodeValue !== next.nodeValue) current.nodeValue = next.nodeValue;
+    return;
+  }
+  if (current.matches('[role="switch"]')) {
+    const sameKind =
+      current.dataset.action === next.dataset.action &&
+      current.dataset.toggle === next.dataset.toggle;
+    if (sameKind) copyAttrs(next, current);
+    else current.replaceWith(next);
+    return;
+  }
+  copyAttrs(next, current);
+  const oldNodes = [...current.childNodes], newNodes = [...next.childNodes];
+  for (let i = 0; i < Math.max(oldNodes.length, newNodes.length); i++) {
+    if (!newNodes[i]) oldNodes[i].remove();
+    else if (!oldNodes[i]) current.append(newNodes[i]);
+    else morphNode(oldNodes[i], newNodes[i]);
+  }
+}
+// Replace a live region only when its markup really changed. If a switch is
+// still present, morph the surrounding markup and update that button in place
+// so its CSS transition can run instead of snapping a new node in.
+function updateLive(el, content) {
+  if (el._last === content) return false;
+  const template = document.createElement("template");
+  template.innerHTML = content;
+  const oldSwitches = el.querySelectorAll('[role="switch"]').length;
+  const newSwitches = template.content.querySelectorAll('[role="switch"]').length;
+  if (oldSwitches > 0 && oldSwitches === newSwitches) {
+    const oldNodes = [...el.childNodes], newNodes = [...template.content.childNodes];
+    for (let i = 0; i < Math.max(oldNodes.length, newNodes.length); i++) {
+      if (!newNodes[i]) oldNodes[i].remove();
+      else if (!oldNodes[i]) el.append(newNodes[i]);
+      else morphNode(oldNodes[i], newNodes[i]);
+    }
+    el._last = content;
+    return false;
+  }
+  el.innerHTML = content;
+  el._last = content;
+  return true;
+}
 function logPowerSnapshot(resumed) {
   const keyboard = data.keyboard?.token;
   const light = keyboard
@@ -429,14 +480,10 @@ function measure(next, resumed = false) {
     expiry = setTimeout(() => send("sample"), Math.max(8000, prefs.interval * 3000));
   }
   for (const el of document.querySelectorAll("[data-live]")) {
-    const content = regions[el.dataset.live]();
-    if (el._last !== content) {
-      el.innerHTML = content;
-      if (el.dataset.live === "identity") {
-        for (const child of el.querySelectorAll("h1,p")) child.title = child.textContent;
-        fitDashboard();
-      }
-      el._last = content;
+    const replaced = updateLive(el, regions[el.dataset.live]());
+    if (replaced && el.dataset.live === "identity") {
+      for (const child of el.querySelectorAll("h1,p")) child.title = child.textContent;
+      fitDashboard();
     }
   }
 }

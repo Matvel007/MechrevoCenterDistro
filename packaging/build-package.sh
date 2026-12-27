@@ -111,7 +111,7 @@ EOF
         test -n "$libs"
         cat > "$stage/DEBIAN/control" <<EOF
 Package: mechrevocenterdistro
-Version: $version-6
+Version: $version-7
 Architecture: $arch
 Maintainer: Matvel007 <Matvel007@users.noreply.github.com>
 Depends: $libs, pkexec, polkitd, dkms, coreutils, systemd, kmod
