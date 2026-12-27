@@ -394,6 +394,16 @@ mod tests {
     use super::*;
     use webkit2gtk::{SnapshotOptions, SnapshotRegion};
 
+    #[test]
+    fn switches_only_transition_on_real_state_changes() {
+        let css = include_str!("apex.css");
+        assert!(!css.contains("@keyframes switch-on"));
+        assert!(!css.contains("@keyframes switch-off"));
+        assert!(!css.contains("animation: switch-"));
+        assert!(css.contains("[role=\"switch\"][aria-checked=\"true\"]:before"));
+        assert!(css.contains("transform 0.32s"));
+    }
+
     // Run once per GDK backend, with an isolated XDG_CONFIG_HOME.
     #[test]
     #[ignore = "requires a graphical desktop"]

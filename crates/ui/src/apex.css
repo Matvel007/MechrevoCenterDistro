@@ -1102,34 +1102,15 @@ select {
     transform 0.32s cubic-bezier(0.22, 0.75, 0.22, 1),
     background-color 0.32s ease;
 }
-[role="switch"][aria-checked="true"]:before {
-  animation: switch-on 0.32s cubic-bezier(0.22, 0.75, 0.22, 1);
-}
-[role="switch"][aria-checked="false"]:before {
-  animation: switch-off 0.32s cubic-bezier(0.22, 0.75, 0.22, 1);
-}
+/* Move the knob only through the transition above. Putting keyframes on the
+ * checked/unchecked selectors replays them on every render, so all switches
+ * on a freshly opened tab visibly jump into place. */
 [role="switch"][aria-checked="true"] {
   background: #166359;
 }
 [role="switch"][aria-checked="true"]:before {
   transform: translateX(23px);
   background: #37e5cf;
-}
-@keyframes switch-on {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(23px);
-  }
-}
-@keyframes switch-off {
-  from {
-    transform: translateX(23px);
-  }
-  to {
-    transform: translateX(0);
-  }
 }
 #muxDialog { max-width: min(460px, 90vw); }
 [data-live="muxControls"] button[aria-pressed="true"] { opacity: 1; }

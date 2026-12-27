@@ -928,7 +928,9 @@ function render() {
 function syncControls() {
   for (const el of document.querySelectorAll("[data-toggle]")) {
     const key = el.dataset.toggle;
-    if (Object.hasOwn(prefs, key)) el.setAttribute("aria-checked", String(prefs[key]));
+    if (!Object.hasOwn(prefs, key)) continue;
+    const checked = String(prefs[key]);
+    if (el.getAttribute("aria-checked") !== checked) el.setAttribute("aria-checked", checked);
   }
   for (const el of document.querySelectorAll("[data-key]")) {
     const key = el.dataset.key;

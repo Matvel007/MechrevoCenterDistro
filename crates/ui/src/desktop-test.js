@@ -341,6 +341,10 @@
   if (copied !== "export:" + preview || preview.includes("after preview")) return "export mismatch";
   measure(originalData);
   go("settings");
+  const switchAnimations = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+    .filter(rule => rule.selectorText?.includes('[role="switch"]') &&
+      rule.style.animationName && rule.style.animationName !== "none");
+  if (switchAnimations.length) return "switch restart animation";
   const stableToggle = $('[data-toggle="motion"]');
   stableToggle.click();
   if ($('[data-toggle="motion"]') !== stableToggle ||
