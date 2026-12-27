@@ -2,6 +2,8 @@
   try {
   const errors = [];
   const originalData = data;
+  revealedSerial = null;
+  serialBusy = false;
   go("home");
   const asleep = {...originalData, controller_gpu_temp:49, gpus:[
     {id:"a",name:"integrated",sleeping:false},{id:"b",name:"discrete",sleeping:true}]};
@@ -227,7 +229,7 @@
   let rateRequests = 0;
   bridge.postMessage = (message) => {
     if (message === "rates") rateRequests++;
-    copied = message;
+    if (!message.startsWith("drag:")) copied = message;
   };
   go("general");
   $('[data-tab="general:quick"]').click();
@@ -551,7 +553,7 @@
   const motion = prefs.motion;
   $('[data-toggle="motion"]').click();
   bridge.postMessage = (message) => {
-    copied = message;
+    if (!message.startsWith("drag:")) copied = message;
   };
   $('[data-toggle="startup"]').click();
   if (copied !== "desktop:startup:on" || prefs.startup !== false) return "autostart request";
@@ -574,6 +576,27 @@
   if (prefs.motion === motion || $('[data-toggle="motion"]').getAttribute("aria-checked") !== String(!motion))
     return "motion";
   $('[data-toggle="motion"]').click();
+  revealedSerial = null;
+  serialBusy = false;
+  const serialLogStart = events.length;
+  go("system");
+  const serialButton = $('[data-action="readSerial"]');
+  if (!serialButton || !serialButton.textContent.includes(t("serialShow"))) return "serial action";
+  bridge.postMessage = (message) => { if (!message.startsWith("drag:")) copied = message; };
+  serialButton.click();
+  if (copied !== "serial:read" || !serialButton.disabled) return "serial request";
+  serialDone({ ok: false, reason: "denied" });
+  if ($('[data-action="readSerial"]').disabled || !$('[data-live="hardware"]').textContent.includes(t("serialShow"))) return "serial failure state";
+  if (!events.slice(serialLogStart).some(line => line.includes(t("denied")))) return "serial failure log";
+  $('[data-action="readSerial"]').click();
+  serialDone({ ok: true, serial: "TEST-SERIAL-123" });
+  if (!$('[data-live="hardware"]').textContent.includes("TEST-SERIAL-123")) return "serial value missing";
+  if (!events.slice(serialLogStart).some(line => line.includes(t("serialLoaded"))) ||
+      events.slice(serialLogStart).some(line => line.includes("TEST-SERIAL-123"))) return "serial log leak";
+  if (reportText().includes("TEST-SERIAL-123") || !reportText().includes(t("serialHidden"))) return "serial report leak";
+  revealedSerial = null;
+  serialBusy = false;
+  bridge.postMessage = original;
   go("search");
   const input = $(".query input");
   input.value = t("brightness");

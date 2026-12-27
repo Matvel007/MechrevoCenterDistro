@@ -3,6 +3,8 @@ let data = null;
 let historyPoints = [];
 let expiry;
 let fanBoostState = null;
+let revealedSerial = null;
+let serialBusy = false;
 const fmt = (v, digits = 1) => v.toLocaleString(prefs.lang, { maximumFractionDigits: digits });
 const percent = (v) => (v == null ? t("none") : `${fmt(v)}%`);
 const temperature = (v) => (v == null ? t("none") : `${fmt(v)} °C`);
@@ -75,7 +77,7 @@ function details() {
     `${disk.model || disk.name} · ${size(disk.bytes)}`).join(" · ");
   return {
     model: [data?.vendor, data?.model].filter(Boolean).join(" ") || t("none"),
-    serial: data?.serial,
+    serial: revealedSerial,
     cpu: data?.cpu,
     threads: data?.threads?.toString(),
     cards: gpus()
@@ -88,11 +90,38 @@ function details() {
     bios: data?.bios,
   };
 }
+function serialRow(value) {
+  if (value != null) return row("serial", `<b>${text(value)}</b>`);
+  const label = t("serialShow");
+  return row(
+    "serial",
+    `<button class="secondary" data-action="readSerial" aria-label="${label}" title="${label}" ${serialBusy ? "disabled" : ""}>${serialBusy ? t("loading") : label}${icon("arrow")}</button>`,
+  );
+}
+function serialDone(result) {
+  serialBusy = false;
+  if (result?.ok && typeof result.serial === "string") {
+    revealedSerial = result.serial;
+    notify("serialLoaded");
+    log(t("serialLoaded"), "INFO", "system.serial");
+  } else {
+    const reasons = ["denied", "serialNotSet", "serialUnavailable", "serialFailed"];
+    const key = reasons.includes(result?.reason) ? result.reason : "serialFailed";
+    notify(key);
+    log(t(key), "ERROR", "system.serial");
+  }
+  const region = document.querySelector('[data-live="hardware"]');
+  if (region) {
+    const content = regions.hardware();
+    region.innerHTML = content;
+    region._last = content;
+  }
+}
 function hardware() {
   return (
     Object.entries(details())
       .filter(([k]) => k !== "cards" || gpus().length <= 1)
-      .map(([key, v]) => row(key, `<b>${text(v)}</b>`))
+      .map(([key, v]) => key === "serial" ? serialRow(v) : row(key, `<b>${text(v)}</b>`))
       .join("") +
     (gpus().length > 1
       ? gpus()

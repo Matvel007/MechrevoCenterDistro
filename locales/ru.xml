@@ -163,6 +163,7 @@
   <string id="removeLevel">Удалить</string>
   <string id="curveInvalid">Не удалось прочитать таблицу. Проверьте формат JSON.</string>
   <string id="curveEmpty">Для этого канала нет точек. Выберите другой профиль или импортируйте таблицу JSON.</string>
+  <string id="curveNoPresets">Локальные пресеты охлаждения не найдены. Импортируйте таблицу JSON или сохраните черновик.</string>
   <string id="curveMissing">Выберите точку в списке и укажите температуру.</string>
   <string id="curveUnsaved">Есть несохранённые изменения</string>
   <string id="curveStored">Профиль сохранён в JSON.</string>
@@ -252,6 +253,12 @@
   <string id="custom">Выбрать свой оттенок</string>
   <string id="memory">Память</string>
   <string id="serial">Серийный номер</string>
+  <string id="serialShow">Показать серийный номер</string>
+  <string id="serialLoaded">Серийный номер получен</string>
+  <string id="serialUnavailable">Не удалось прочитать серийный номер системы.</string>
+  <string id="serialNotSet">Производитель не указал серийный номер.</string>
+  <string id="serialFailed">Не удалось подтвердить серийный номер системы.</string>
+  <string id="serialHidden">Не включается в отчёт</string>
   <string id="disks">Диски</string>
   <string id="device">Об устройстве</string>
   <string id="model">Модель</string>

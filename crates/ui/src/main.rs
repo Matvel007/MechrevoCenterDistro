@@ -243,6 +243,7 @@ fn create_window(
             "rates" => rates.query(web.clone()),
             "rateKeep" => rates.finish(true),
             "rateCancel" => rates.finish(false),
+            "serial:read" => serial::read(&web),
             "diagnosticsExport" => export_diagnostics(&w, &web, &reader),
             "close" => w.close(),
             "min" => w.iconify(),
@@ -336,6 +337,7 @@ mod desktop;
 mod probe;
 mod profiles;
 mod rates;
+mod serial;
 fn main() -> glib::ExitCode {
     logging::install_panic_hook();
     logging::event(

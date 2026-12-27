@@ -163,6 +163,7 @@
   <string id="removeLevel">删除</string>
   <string id="curveInvalid">无法读取表格，请检查 JSON 格式。</string>
   <string id="curveEmpty">该通道没有节点。请选择其他配置或导入 JSON 表格。</string>
+  <string id="curveNoPresets">未找到本地散热预设。请导入 JSON 表格或保存草稿。</string>
   <string id="curveMissing">请从列表中选择节点并输入温度。</string>
   <string id="curveUnsaved">有未保存的更改</string>
   <string id="curveStored">配置已保存为 JSON 文件。</string>
@@ -252,6 +253,12 @@
   <string id="custom">自定义颜色</string>
   <string id="memory">内存</string>
   <string id="serial">序列号</string>
+  <string id="serialShow">显示序列号</string>
+  <string id="serialLoaded">已读取序列号</string>
+  <string id="serialUnavailable">无法读取系统序列号。</string>
+  <string id="serialNotSet">制造商未填写序列号。</string>
+  <string id="serialFailed">无法确认系统序列号。</string>
+  <string id="serialHidden">不包含在报告中</string>
   <string id="disks">磁盘</string>
   <string id="device">设备信息</string>
   <string id="model">型号</string>

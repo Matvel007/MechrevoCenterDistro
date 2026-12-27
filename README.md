@@ -25,6 +25,7 @@ Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux ·
 ## Features
 
 - **Monitoring** — track CPU and GPU temperatures, memory usage, fan speeds and battery health.
+- **System information** — view device specifications and, on demand, the laptop serial number after administrator authorization (it is not written to logs or reports).
 - **Performance** — switch laptop modes and automatically change the Linux power profile when the charger is connected or disconnected (separate AC and battery profiles).
 - **Cooling** — edit CPU and GPU fan curves, enable Fan Boost or return to automatic control.
 - **Display** — adjust brightness and refresh rate, or switch between hybrid and dedicated graphics.

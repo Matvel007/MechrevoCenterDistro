@@ -144,10 +144,7 @@ pub(super) fn initial() -> serde_json::Value {
 }
 
 // Original Control Center presets are editor seeds, not EC readback.
-pub(super) fn templates() -> serde_json::Value {
-    let dir = glib::user_data_dir()
-        .join(super::NAME)
-        .join("UserFanTables");
+fn templates_from(dir: &Path) -> serde_json::Value {
     let mut result = serde_json::json!({});
     for (mode, name) in [
         ("power-saver", "Office"),
@@ -163,6 +160,14 @@ pub(super) fn templates() -> serde_json::Value {
         }
     }
     result
+}
+
+pub(super) fn templates() -> serde_json::Value {
+    templates_from(
+        &glib::user_data_dir()
+            .join(super::NAME)
+            .join("UserFanTables"),
+    )
 }
 
 pub(super) fn store(file: &Path, json: &str) -> Option<()> {
@@ -374,6 +379,49 @@ mod tests {
         assert_eq!(draft.cpu[1].up, Some(80));
         assert!(draft.cpu[2].up.is_none());
         assert!(draft.gpu[1].up.is_none());
+    }
+
+    #[test]
+    fn loads_named_local_presets_and_rejects_mismatched_sources() {
+        let dir = std::env::temp_dir().join(format!(
+            "mechrevo-curves-{}-{}",
+            std::process::id(),
+            "templates"
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let rows: Vec<_> = (0..LEVELS)
+            .map(|i| {
+                serde_json::json!({
+                    "ID": i,
+                    "UpT": if i == 0 { 0 } else { 255 },
+                    "DownT": 255,
+                    "Duty": 50
+                })
+            })
+            .collect();
+        let table = |name: &str| {
+            serde_json::json!({
+                "Name": name,
+                "CpuTemp_DefaultMaxLevel": 1,
+                "GpuTemp_DefaultMaxLevel": 1,
+                "CPU": rows.clone(),
+                "GPU": rows.clone()
+            })
+            .to_string()
+        };
+        fs::write(
+            dir.join("DefaultFanTable_Gaming.json"),
+            table("DefaultFanTable_Gaming"),
+        )
+        .unwrap();
+        fs::write(dir.join("DefaultFanTable_Office.json"), table("NotOffice")).unwrap();
+        let loaded = templates_from(&dir);
+        assert_eq!(loaded["balanced"]["source"], "Gaming");
+        assert_eq!(loaded["balanced"]["cpu"].as_array().unwrap().len(), 16);
+        assert!(loaded.get("power-saver").is_none());
+        assert!(loaded.get("performance").is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

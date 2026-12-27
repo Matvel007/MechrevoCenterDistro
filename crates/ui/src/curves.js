@@ -190,7 +190,7 @@ function graph() {
     <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".28"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <polygon fill="url(#shade)" points="${fill}"/><polyline points="${path}" stroke="currentColor" fill="none" stroke-width="3" vector-effect="non-scaling-stroke"/></svg>
     ${[0,20,40,60,80,100].map(n => `<span style="bottom:${n}%">${n}%</span>`).join("")}
-    ${dots || `<p class="curveEmpty">${t(levels().length ? "curveMissing" : "curveEmpty")}</p>`}</div>`;
+    ${dots || `<p class="curveEmpty">${t(levels().length ? "curveMissing" : Object.keys(app.templates).length ? "curveEmpty" : "curveNoPresets")}</p>`}</div>`;
 }
 function levelEditor() {
   const point = levels()[selected];

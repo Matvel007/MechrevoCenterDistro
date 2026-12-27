@@ -163,6 +163,7 @@
   <string id="removeLevel">Delete</string>
   <string id="curveInvalid">Cannot read the table. Check the JSON format.</string>
   <string id="curveEmpty">No points for this channel. Select another profile or import a JSON table.</string>
+  <string id="curveNoPresets">No local cooling presets were found. Import a JSON table or save a draft.</string>
   <string id="curveMissing">Select a point from the list and enter a temperature.</string>
   <string id="curveUnsaved">Unsaved changes</string>
   <string id="curveStored">Profile saved as JSON.</string>
@@ -252,6 +253,12 @@
   <string id="custom">Custom color</string>
   <string id="memory">Memory</string>
   <string id="serial">Serial number</string>
+  <string id="serialShow">Show serial number</string>
+  <string id="serialLoaded">Serial number read</string>
+  <string id="serialUnavailable">Could not read the system serial number.</string>
+  <string id="serialNotSet">The manufacturer did not specify a serial number.</string>
+  <string id="serialFailed">Could not verify the system serial number.</string>
+  <string id="serialHidden">Not included in the report</string>
   <string id="disks">Drives</string>
   <string id="device">Device information</string>
   <string id="model">Model</string>

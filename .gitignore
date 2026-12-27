@@ -29,6 +29,7 @@ ControlCenterX_*/
 !/README.md
 !/README.ru.md
 !/README.zh-CN.md
+!/CHANGELOG.md
 
 # Build products, IDEs, system files and temporary exports.
 target/

@@ -775,7 +775,7 @@ let reportSnapshot = "";
 function reportText() {
   return [
     t("notice"),
-    ...Object.entries(details()).map(([k, v]) => `${t(k)}: ${v || t("none")}`),
+    ...Object.entries(details()).map(([k, v]) => `${t(k)}: ${k === "serial" ? t("serialHidden") : v || t("none")}`),
     `${t("cpu")}: ${temperature(data?.cpu_temp)} · ${percent(data?.cpu_load)}`,
     `${t("memory")}: ${size(data?.used_bytes)} / ${size(data?.total_bytes)}`,
     ...gpus().map((g) => `${g.name}: ${temperature(g.temp)} · ${percent(g.load)}`),
@@ -1070,6 +1070,13 @@ document.addEventListener("click", (e) => {
     return;
   }
   switch (action) {
+    case "readSerial":
+      if (serialBusy) return;
+      serialBusy = true;
+      b.disabled = true;
+      b.textContent = t("loading");
+      send("serial:read");
+      break;
     case "win":
       if (winBusy || !data?.win?.writable) return;
       winBusy = true;

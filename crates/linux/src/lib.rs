@@ -5,6 +5,7 @@ mod lighting;
 pub mod mux;
 mod power;
 mod sensors;
+pub mod serial;
 
 use serde::Serialize;
 use std::{
@@ -71,7 +72,6 @@ fn attribute(path: &Path) -> Access {
 pub struct Snapshot {
     pub vendor: Option<String>,
     pub model: Option<String>,
-    pub serial: Option<String>,
     pub bios: Option<String>,
     pub os: Option<String>,
     pub kernel: Option<String>,
@@ -303,7 +303,6 @@ impl Monitor {
             lighting,
             vendor: dmi(root, "sys_vendor"),
             model: dmi(root, "product_name").or_else(|| dmi(root, "board_name")),
-            serial: dmi(root, "product_serial"),
             bios: dmi(root, "bios_version"),
             os,
             kernel: text(root.join("proc/sys/kernel/osrelease")),

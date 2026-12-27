@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <vendor>MechrevoCenterDistro</vendor>
+  <action id="io.github.Matvel007.MechrevoCenterDistro.serial">
+    <description>Read the laptop serial number</description>
+    <description xml:lang="ru">Прочитать серийный номер ноутбука</description>
+    <description xml:lang="zh_CN">读取笔记本电脑序列号</description>
+    <message>Authenticate to read the laptop serial number.</message>
+    <message xml:lang="ru">Подтвердите чтение серийного номера ноутбука.</message>
+    <message xml:lang="zh_CN">请授权读取笔记本电脑序列号。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/mechrevo/serial</annotate>
+  </action>
+</policyconfig>
