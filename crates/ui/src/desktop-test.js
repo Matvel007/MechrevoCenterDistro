@@ -561,6 +561,15 @@
   if (copied !== "desktop:startup:off") return "autostart disable";
   desktopDone({ startup: false, tray: false, alerts: false });
   if (prefs.startup) return "autostart reset";
+  $('[data-toggle="startInTray"]').click();
+  if (copied !== "desktop:startInTray:on" || prefs.startInTray !== false) return "start-in-tray request";
+  desktopDone({ startup: false, tray: true, startInTray: true, alerts: false });
+  if (!prefs.startInTray || !prefs.tray || $('[data-toggle="startInTray"]').getAttribute("aria-checked") !== "true")
+    return "start-in-tray state";
+  $('[data-toggle="startInTray"]').click();
+  if (copied !== "desktop:startInTray:off") return "start-in-tray disable";
+  desktopDone({ startup: false, tray: true, startInTray: false, alerts: false });
+  if (prefs.startInTray) return "start-in-tray reset";
   bridge.postMessage = original;
   if (prefs.motion === motion || $('[data-toggle="motion"]').getAttribute("aria-checked") !== String(!motion))
     return "motion";

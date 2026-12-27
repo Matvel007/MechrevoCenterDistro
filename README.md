@@ -30,6 +30,7 @@ Developed and tested on the **Mechrevo Kuangshi X 2025** running **Arch Linux ·
 - **Display** — adjust brightness and refresh rate, or switch between hybrid and dedicated graphics.
 - **Keyboard** — choose RGB colors, brightness and effects, and toggle Fn Lock and Win Lock.
 - **Quick controls** — toggle the touchpad, microphone and camera.
+- **Tray** — start minimized in the system tray at login and restore the window from the icon.
 - **On-screen display (OSD)** — press the dedicated button on the chassis to switch OEM performance modes. A pop-up shows the new mode even when the main window is closed.
 - **Advanced BIOS settings** — show or hide the *CPU Advanced Performance Settings* menu in the BIOS after a reboot.
 

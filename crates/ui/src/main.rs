@@ -164,16 +164,17 @@ fn export_diagnostics(
     });
 }
 
-fn activate(app: &gtk::Application) {
+fn activate(app: &gtk::Application, start_in_tray: bool) {
     if let Some(window) = app.active_window() {
         window.present();
         return;
     }
-    create_window(app);
+    create_window(app, start_in_tray);
 }
 
 fn create_window(
     app: &gtk::Application,
+    start_in_tray: bool,
 ) -> (gtk::ApplicationWindow, WebView, Rc<desktop::Desktop>) {
     gtk::Window::set_default_icon_name(ID);
     let window = gtk::ApplicationWindow::new(app);
@@ -225,7 +226,7 @@ fn create_window(
     let rates = rates::Rates::default();
     let cancel = rates.clone();
     window.connect_destroy(move |_| cancel.finish(false));
-    let desktop = desktop::Desktop::attach(&window, web.clone());
+    let desktop = desktop::Desktop::attach(&window, web.clone(), start_in_tray);
     let desktop_state = desktop.clone();
     manager.connect_script_message_received(Some("ui"), move |_, result| {
         let (Some(w), Some(value)) = (weak.upgrade(), result.js_value()) else {
@@ -315,6 +316,9 @@ fn create_window(
     view.load_html(&document(), None);
     window.add(&view);
     window.show_all();
+    if start_in_tray {
+        window.hide();
+    }
     (window, view, desktop)
 }
 
@@ -371,8 +375,9 @@ fn main() -> glib::ExitCode {
     gdk::set_allowed_backends("wayland,x11");
     glib::set_prgname(Some(ID));
     glib::set_application_name(NAME);
+    let start_in_tray = std::env::args().skip(1).any(|arg| arg == "--tray");
     let app = gtk::Application::new(Some(ID), Default::default());
-    app.connect_activate(activate);
+    app.connect_activate(move |app| activate(app, start_in_tray));
     let result = app.run();
     logging::event(
         "process_finish",
@@ -395,7 +400,7 @@ mod tests {
         app.register(None::<&gio::Cancellable>).unwrap();
         save("{broken").unwrap();
         assert!(settings().is_null());
-        let (w, v, desktop) = create_window(&app);
+        let (w, v, desktop) = create_window(&app, false);
         let ctx = glib::MainContext::default();
         ctx.block_on(async {
             let wait = |ms| glib::timeout_future(std::time::Duration::from_millis(ms));
@@ -520,6 +525,22 @@ mod tests {
             assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
             if std::env::var_os("MECHREVO_VERIFY_TRAY").is_some() {
                 desktop::verify_tray(&w, &v, &desktop).await;
+                let (hidden, hidden_view, _desktop) = create_window(&app, true);
+                while hidden_view.is_loading() {
+                    wait(25).await;
+                }
+                wait(600).await;
+                assert_eq!(
+                    hidden_view
+                        .evaluate_javascript_future("typeof prefs", None, None)
+                        .await
+                        .unwrap()
+                        .to_string(),
+                    "object"
+                );
+                assert!(!hidden.is_visible(), "start-in-tray window is visible");
+                hidden.close();
+                wait(100).await;
             }
             fs::remove_file(export).unwrap();
             fs::remove_file(&path).unwrap();

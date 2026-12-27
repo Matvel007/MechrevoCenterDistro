@@ -321,6 +321,7 @@
   <string id="manualPriority">Ручная смена профиля отключает автопрофили.</string>
   <string id="profileUnavailable">Профиль «{n}» сейчас недоступен.</string>
   <string id="startup">Запускать при входе в систему</string>
+  <string id="startInTray">Запускать в трее</string>
   <string id="tray">Сворачивать в трей при закрытии</string>
   <string id="alerts">Показывать уведомления</string>
   <string id="about">О приложении</string>

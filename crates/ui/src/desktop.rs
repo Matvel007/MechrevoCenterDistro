@@ -40,7 +40,7 @@ fn tray_label(id: &str) -> String {
 type MenuNode = (i32, HashMap<String, glib::Variant>, Vec<glib::Variant>);
 
 fn menu_layout() -> (u32, MenuNode) {
-    let startup_active = startup(None).unwrap_or(false);
+    let startup_active = startup_read().map(|state| state.enabled).unwrap_or(false);
     let item = |id: i32, label: String, kind: Option<&str>, checked: Option<bool>| {
         let mut properties = HashMap::new();
         properties.insert("label".to_owned(), label.to_variant());
@@ -84,7 +84,7 @@ fn menu_event(
                 .unwrap_or_default(),
             &format!(
                 "trayMenuAction('startup',{})",
-                !startup(None).unwrap_or(false)
+                !startup_read().map(|state| state.enabled).unwrap_or(false)
             ),
         ),
         4 => script(
@@ -113,7 +113,7 @@ fn startup_path() -> PathBuf {
     base.join("autostart").join(format!("{ID}.desktop"))
 }
 
-fn entry(exe: &Path) -> Option<String> {
+fn entry(exe: &Path, start_in_tray: bool) -> Option<String> {
     let path = exe.to_str()?;
     if !exe.is_absolute() || path.contains(char::is_control) {
         return None;
@@ -128,31 +128,75 @@ fn entry(exe: &Path) -> Option<String> {
         }
         quoted.push(c);
     }
-    Some(format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{quoted}\"\nIcon={ID}\nTerminal=false\n"))
+    let extra = if start_in_tray { " --tray" } else { "" };
+    Some(format!("[Desktop Entry]\nType=Application\nName={NAME}\nExec=\"{quoted}\"{extra}\nIcon={ID}\nTerminal=false\n"))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StartupState {
+    enabled: bool,
+    tray: bool,
+}
+
+fn startup_read() -> Option<StartupState> {
+    let path = startup_path();
+    let exe = std::env::current_exe().ok()?;
+    let plain = entry(&exe, false)?;
+    let tray = entry(&exe, true)?;
+    match fs::symlink_metadata(&path) {
+        Ok(m) if m.is_file() => {
+            let content = fs::read_to_string(&path).ok()?;
+            if content == plain {
+                Some(StartupState {
+                    enabled: true,
+                    tray: false,
+                })
+            } else if content == tray {
+                Some(StartupState {
+                    enabled: true,
+                    tray: true,
+                })
+            } else {
+                None
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(StartupState {
+            enabled: false,
+            tray: false,
+        }),
+        _ => None,
+    }
 }
 
 // Only manage the exact entry we created. Respect edits made in desktop settings.
-fn startup(change: Option<bool>) -> Option<bool> {
+fn startup_set(enabled: bool, start_in_tray: bool) -> Option<StartupState> {
     let path = startup_path();
-    let content = entry(&std::env::current_exe().ok()?)?;
-    let enabled = match fs::symlink_metadata(&path) {
-        Ok(m) if m.is_file() && fs::read_to_string(&path).ok()? == content => true,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        _ => return None,
-    };
-    match change {
-        Some(true) if !enabled => {
-            use std::io::Write;
-            fs::create_dir_all(path.parent()?).ok()?;
-            fs::File::create_new(&path)
-                .ok()?
-                .write_all(content.as_bytes())
-                .ok()?;
+    let exe = std::env::current_exe().ok()?;
+    let current = startup_read()?;
+    if !enabled {
+        if current.enabled {
+            fs::remove_file(&path).ok()?;
         }
-        Some(false) if enabled => fs::remove_file(path).ok()?,
-        _ => return Some(enabled),
+        return startup_read();
     }
-    startup(None)
+    let content = entry(&exe, start_in_tray)?;
+    let parent = path.parent()?;
+    fs::create_dir_all(parent).ok()?;
+    let temp = parent.join(format!(".{ID}.desktop.tmp"));
+    {
+        use std::io::Write;
+        let mut file = fs::File::create(&temp).ok()?;
+        if file.write_all(content.as_bytes()).is_err() {
+            let _ = fs::remove_file(&temp);
+            return None;
+        }
+    }
+    if fs::rename(&temp, &path).is_err() {
+        let _ = fs::remove_file(&temp);
+        return None;
+    }
+    let state = startup_read()?;
+    (state.enabled && state.tray == start_in_tray).then_some(state)
 }
 
 async fn call(
@@ -354,6 +398,8 @@ async fn alert(message: String) -> bool {
 pub struct Desktop {
     tray: RefCell<Option<gio::DBusConnection>>,
     alerts: Cell<bool>,
+    start_in_tray: Cell<bool>,
+    launch_in_tray: Cell<bool>,
     busy: Cell<bool>,
 }
 
@@ -432,8 +478,13 @@ fn script(web: &glib::WeakRef<WebView>, code: &str) {
 }
 
 impl Desktop {
-    pub fn attach(window: &gtk::ApplicationWindow, web: glib::WeakRef<WebView>) -> Rc<Self> {
+    pub fn attach(
+        window: &gtk::ApplicationWindow,
+        web: glib::WeakRef<WebView>,
+        launch_in_tray: bool,
+    ) -> Rc<Self> {
         let state = Rc::new(Self::default());
+        state.launch_in_tray.set(launch_in_tray);
         let close = state.clone();
         let hidden_view = web.clone();
         window.connect_delete_event(move |w, _| {
@@ -490,50 +541,140 @@ impl Desktop {
         let window = window.downgrade();
         let request = request.to_owned();
         glib::MainContext::default().spawn_local(async move {
-            let config=preferences().with_file_name("desktop.json");
-            let stored:serde_json::Value=fs::read(&config).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
-            let mut error="";
-            let bus=gio::bus_get_future(gio::BusType::Session).await.ok();
-            let mut has_tray=false;
-            let mut has_alerts=false;
-            if let Some(bus)=bus {
-                has_tray=watcher(&bus).await.is_some();
-                has_alerts=call(&bus,NOTIFICATIONS,"/org/freedesktop/Notifications",NOTIFICATIONS,"GetCapabilities",().to_variant()).await.is_some();
+            let config = preferences().with_file_name("desktop.json");
+            let stored: serde_json::Value = fs::read(&config)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            let mut error = "";
+            let bus = gio::bus_get_future(gio::BusType::Session).await.ok();
+            let mut has_tray = false;
+            let mut has_alerts = false;
+            if let Some(bus) = bus {
+                has_tray = watcher(&bus).await.is_some();
+                has_alerts = call(
+                    &bus,
+                    NOTIFICATIONS,
+                    "/org/freedesktop/Notifications",
+                    NOTIFICATIONS,
+                    "GetCapabilities",
+                    ().to_variant(),
+                )
+                .await
+                .is_some();
             }
-            let startup_change=match request.as_str() {"startup:on"=>Some(true),"startup:off"=>Some(false),_=>None};
-            let started=startup(startup_change);
-            if started.is_none() && startup_change.is_some(){error="startupFailed";}
-            let old_alerts=state.alerts.get();
-            let want_alerts=match request.as_str() {
-                "init"=>stored["alerts"]==true,
-                "alerts:on"=>true,"alerts:off"=>false,_=>old_alerts
+            let startup_change = match request.as_str() {
+                "startup:on" => Some(true),
+                "startup:off" => Some(false),
+                _ => None,
             };
-            let want_tray=match request.as_str() {
-                "init"=>stored["tray"]==true,
-                "tray:on"=>true,"tray:off"=>false,_=>state.tray.borrow().is_some()
+            let old_alerts = state.alerts.get();
+            let want_alerts = match request.as_str() {
+                "init" => stored["alerts"] == true,
+                "alerts:on" => true,
+                "alerts:off" => false,
+                _ => old_alerts,
             };
-            let mut pending=None;
+            let old_start_in_tray = state.start_in_tray.get();
+            let want_start_in_tray = match request.as_str() {
+                "init" => stored["startInTray"] == true,
+                "startInTray:on" => true,
+                "startInTray:off" => false,
+                "tray:off" => false,
+                _ => old_start_in_tray,
+            };
+            let want_tray = match request.as_str() {
+                "init" => {
+                    stored["tray"] == true || want_start_in_tray || state.launch_in_tray.get()
+                }
+                "tray:on" => true,
+                "tray:off" => false,
+                "startInTray:on" => true,
+                _ => state.tray.borrow().is_some(),
+            };
+            let mut pending = None;
             if want_tray && state.tray.borrow().is_none() {
-                if has_tray {pending=register(window, web.clone()).await;}
-                if pending.is_none(){error="noTray";has_tray=false;}
+                if has_tray {
+                    pending = register(window.clone(), web.clone()).await;
+                }
+                if pending.is_none() {
+                    error = "noTray";
+                    has_tray = false;
+                    if request == "init" && state.launch_in_tray.get() {
+                        if let Some(w) = window.upgrade() {
+                            w.show_all();
+                            w.present();
+                        }
+                    }
+                }
             }
-            if want_alerts && !has_alerts && request=="alerts:on" {error="noAlerts";}
-            if error.is_empty() && matches!(request.as_str(),"tray:on"|"tray:off"|"alerts:on"|"alerts:off") {
-                let data=json!({"tray":want_tray,"alerts":want_alerts}).to_string();
-                if fs::create_dir_all(config.parent().unwrap()).is_err() ||
-                    glib::file_set_contents(&config,data.as_bytes()).is_err() ||
-                    fs::read_to_string(&config).ok()!=Some(data) {error="saveError";}
+            if want_alerts && !has_alerts && request == "alerts:on" {
+                error = "noAlerts";
             }
-            if error.is_empty() || request=="init" {
+            let mut startup_state = startup_read();
+            if let Some(enabled) = startup_change {
+                startup_state = startup_set(enabled, want_start_in_tray);
+                if startup_state.is_none() {
+                    error = "startupFailed";
+                }
+            } else if error.is_empty()
+                && matches!(
+                    request.as_str(),
+                    "startInTray:on" | "startInTray:off" | "tray:off"
+                )
+            {
+                if matches!(startup_state,Some(s) if s.enabled) {
+                    startup_state = startup_set(true, want_start_in_tray);
+                    if startup_state.is_none() {
+                        error = "startupFailed";
+                    }
+                }
+            } else if request == "init"
+                && want_start_in_tray
+                && matches!(startup_state,Some(s) if s.enabled && !s.tray)
+            {
+                startup_state = startup_set(true, true).or(startup_state);
+            }
+            if error.is_empty()
+                && matches!(
+                    request.as_str(),
+                    "tray:on"
+                        | "tray:off"
+                        | "startInTray:on"
+                        | "startInTray:off"
+                        | "alerts:on"
+                        | "alerts:off"
+                )
+            {
+                let data =
+                    json!({"tray":want_tray,"startInTray":want_start_in_tray,"alerts":want_alerts})
+                        .to_string();
+                if fs::create_dir_all(config.parent().unwrap()).is_err()
+                    || glib::file_set_contents(&config, data.as_bytes()).is_err()
+                    || fs::read_to_string(&config).ok() != Some(data)
+                {
+                    error = "saveError";
+                }
+            }
+            if error.is_empty() || request == "init" {
                 state.alerts.set(want_alerts && has_alerts);
-                if let Some(bus)=pending.take(){state.tray.replace(Some(bus));}
-                if !want_tray {pending=state.tray.take();}
+                if let Some(bus) = pending.take() {
+                    state.tray.replace(Some(bus));
+                }
+                if !want_tray {
+                    pending = state.tray.take();
+                }
+                state.start_in_tray.set(want_start_in_tray);
             }
-            if let Some(bus)=pending {let _=bus.close_future().await;}
-            let status=json!({"startup":started.unwrap_or(false),"tray":state.tray.borrow().is_some(),"alerts":state.alerts.get(),
-                "hasStartup":started.is_some(),"hasTray":has_tray,"hasAlerts":has_alerts});
+            if let Some(bus) = pending {
+                let _ = bus.close_future().await;
+            }
+            let status = json!({"startup":startup_state.map(|s| s.enabled).unwrap_or(false),
+                "startInTray":state.start_in_tray.get(),"tray":state.tray.borrow().is_some(),
+                "alerts":state.alerts.get(),"hasStartup":startup_state.is_some(),
+                "hasTray":has_tray,"hasAlerts":has_alerts});
             state.busy.set(false);
-            script(&web,&format!("desktopDone({status},'{error}')"));
+            script(&web, &format!("desktopDone({status},'{error}')"));
         });
     }
 }
@@ -546,13 +687,39 @@ mod tests {
     fn startup_is_atomic_and_only_owns_its_entry() {
         let path = startup_path();
         let _ = fs::remove_file(&path);
-        assert_eq!(startup(None), Some(false));
-        assert_eq!(startup(Some(true)), Some(true));
-        assert!(fs::read_to_string(path)
-            .unwrap()
-            .contains("Type=Application"));
-        assert_eq!(startup(Some(false)), Some(false));
-        assert_eq!(startup(None), Some(false));
+        let empty = StartupState {
+            enabled: false,
+            tray: false,
+        };
+        let tray = StartupState {
+            enabled: true,
+            tray: true,
+        };
+        assert_eq!(startup_read(), Some(empty));
+        assert_eq!(startup_set(true, true), Some(tray));
+        let content = fs::read_to_string(&path).unwrap();
+        assert!(content.contains("Type=Application"));
+        assert!(content.contains("\" --tray\n"));
+        // Migrate the entry created by the previous version without the flag.
+        let exe = std::env::current_exe().unwrap();
+        fs::write(&path, entry(&exe, false).unwrap()).unwrap();
+        assert_eq!(
+            startup_read(),
+            Some(StartupState {
+                enabled: true,
+                tray: false
+            })
+        );
+        assert_eq!(startup_set(true, true), Some(tray));
+        assert!(fs::read_to_string(&path).unwrap().contains(" --tray"));
+        // Never overwrite an entry edited by the user.
+        fs::write(&path, "custom\n").unwrap();
+        assert_eq!(startup_read(), None);
+        assert_eq!(startup_set(true, false), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "custom\n");
+        fs::write(&path, entry(&exe, false).unwrap()).unwrap();
+        assert_eq!(startup_set(false, false), Some(empty));
+        assert_eq!(startup_read(), Some(empty));
         let _ = fs::remove_dir_all(
             std::env::temp_dir().join(format!("{NAME}-autostart-test-{}", std::process::id())),
         );
@@ -560,9 +727,13 @@ mod tests {
 
     #[test]
     fn startup_rejects_relative_executables() {
-        assert!(entry(Path::new("mechrevo")).is_none());
-        assert!(entry(Path::new("/usr/bin/mechrevo"))
+        assert!(entry(Path::new("mechrevo"), false).is_none());
+        assert!(entry(Path::new("mechrevo"), true).is_none());
+        assert!(entry(Path::new("/usr/bin/mechrevo"), false)
             .unwrap()
-            .contains("Exec="));
+            .contains("Exec=\""));
+        assert!(entry(Path::new("/usr/bin/mechrevo"), true)
+            .unwrap()
+            .ends_with(" --tray\nIcon=io.github.Matvel007.MechrevoCenterDistro\nTerminal=false\n"));
     }
 }

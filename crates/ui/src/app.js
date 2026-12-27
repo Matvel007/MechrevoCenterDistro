@@ -27,6 +27,7 @@ const prefs = {
   motion: true,
   interval: 2,
   startup: false,
+  startInTray: false,
   tray: false,
   alerts: false,
   osd: true,
@@ -39,6 +40,7 @@ for (const [k, allowed] of Object.entries({
   motion: [true, false],
   interval: [1, 2, 5],
   startup: [true, false],
+  startInTray: [true, false],
   tray: [true, false],
   alerts: [true, false],
   osd: [true, false],
@@ -82,7 +84,7 @@ function desktopDone(status, error = "") {
     log(t(error), "ERROR");
     return;
   }
-  for (const key of ["startup", "tray", "alerts"]) {
+  for (const key of ["startup", "startInTray", "tray", "alerts"]) {
     if (status[key] != null) prefs[key] = status[key];
   }
   syncControls();
@@ -106,7 +108,7 @@ function trayHome() {
   go("home");
 }
 function trayMenuAction(action, enabled) {
-  if (action === "startup" || action === "tray") {
+  if (action === "startup" || action === "startInTray" || action === "tray") {
     send(`desktop:${action}:${enabled ? "on" : "off"}`);
   }
 }
@@ -721,7 +723,7 @@ function settings() {
        line(`<span>${t("version", app.version)}</span>`, btn("github", app.art.github + t("github") + icon("arrow"), "secondary")),
       "spread",
     ),
-    panel(h("behavior") + ["startup", "tray", "alerts"].map((id) => toggle(id)).join("") +
+    panel(h("behavior") + ["startup", "startInTray", "tray", "alerts"].map((id) => toggle(id)).join("") +
       toggle("autoProfiles", "automationInfo") + `<p>${t("profilesInPerformance")}</p>`),
   );
 }
@@ -744,7 +746,7 @@ const index = {
   display: ["rate", "brightness", "internalPanel"],
   quick: ["quickSwitch", "lightTouchpad", "micMute", "camera", "winKeyLock", "fnKeyLock", "osd"],
   light: ["color", "keyboard", "effect", "effects", "breathe", "lightingZones", "lightBar", "lightLogo"],
-  settings: ["lang", "motion", "interval", "startup", "tray", "alerts", "github", "about"],
+  settings: ["lang", "motion", "interval", "startup", "startInTray", "tray", "alerts", "github", "about"],
   cpu: ["cpu", "linux", "limits"],
   gpu: ["gpu", "graphics", "vram"],
   auto: ["autoTitle"],
@@ -971,7 +973,7 @@ function change(k, v, repaint = true) {
     render();
     return;
   }
-  if (["startup", "tray", "alerts"].includes(k)) {
+  if (["startup", "startInTray", "tray", "alerts"].includes(k)) {
     send(`desktop:${k}:${v ? "on" : "off"}`);
     return;
   }

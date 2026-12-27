@@ -288,6 +288,7 @@
   <string id="manualPriority">手动更改配置会关闭自动切换。</string>
   <string id="profileUnavailable">配置“{n}”当前不可用。</string>
   <string id="startup">登录时启动</string>
+  <string id="startInTray">在托盘中启动</string>
   <string id="tray">关闭时最小化到托盘</string>
   <string id="alerts">显示通知</string>
   <string id="about">关于</string>

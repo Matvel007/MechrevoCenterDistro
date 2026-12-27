@@ -321,6 +321,7 @@
   <string id="manualPriority">Changing the profile manually turns off automatic profiles.</string>
   <string id="profileUnavailable">The {n} profile is currently unavailable.</string>
   <string id="startup">Start at login</string>
+  <string id="startInTray">Start in tray</string>
   <string id="tray">Minimize to tray on close</string>
   <string id="alerts">Show notifications</string>
   <string id="about">About</string>
