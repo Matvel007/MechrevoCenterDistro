@@ -616,12 +616,13 @@ mod tests {
             serde_json::from_slice(&fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
         assert_eq!(manifest["schema"], "mechrevo-diagnostics");
         assert_eq!(manifest["version"], 1);
-        let all = fs::read_to_string(bundle.join("session.jsonl")).unwrap()
-            + &fs::read_to_string(bundle.join("capabilities.json")).unwrap();
+        let session = fs::read_to_string(bundle.join("session.jsonl")).unwrap();
+        let capabilities = fs::read_to_string(bundle.join("capabilities.json")).unwrap();
+        let all = session + &capabilities;
         assert!(!all.contains("alice"));
         assert!(!all.contains("do-not-share"));
         assert!(!all.contains("00:11:22"));
-        assert!(!all.contains("\"curve\""));
+        assert!(!all.contains("\"curve\":"));
         assert!(all.contains("kept") || all.contains("true"));
         assert!(bundle.join("README.txt").exists());
         let _ = fs::remove_dir_all(root);

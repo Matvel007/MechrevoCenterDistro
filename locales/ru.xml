@@ -208,8 +208,8 @@
   <string id="brightness">Яркость</string>
   <string id="windowDisplay">Текущий монитор</string>
   <string id="internalPanel">Встроенный экран</string>
-  <string id="panelHint">Отпустите ползунок, чтобы изменить яркость через KDE.</string>
-  <string id="noPanel">Для управления яркостью KDE должен сообщить об одном экране со встроенной подсветкой.</string>
+  <string id="panelHint">Отпустите ползунок, чтобы изменить яркость встроенного экрана.</string>
+  <string id="noPanel">Система не сообщила о встроенном экране с управляемой подсветкой.</string>
   <string id="brightnessChanged">Яркость встроенного экрана изменена</string>
   <string id="brightnessFailed">Не удалось подтвердить яркость. Проверьте текущее значение.</string>
   <string id="controlBusy">Дождитесь завершения предыдущей операции.</string>

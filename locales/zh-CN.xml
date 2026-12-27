@@ -208,8 +208,8 @@
   <string id="brightness">亮度</string>
   <string id="windowDisplay">窗口所在显示器</string>
   <string id="internalPanel">内置显示器</string>
-  <string id="panelHint">松开滑块即可通过 KDE 调节亮度。</string>
-  <string id="noPanel">仅当 KDE 报告单个支持背光控制的内置显示器时，才能调节亮度。</string>
+  <string id="panelHint">松开滑块即可调节内置屏幕亮度。</string>
+  <string id="noPanel">系统未报告可控制背光的内置显示器。</string>
   <string id="brightnessChanged">内置显示器亮度已更改</string>
   <string id="brightnessFailed">无法确认亮度，请检查当前值。</string>
   <string id="controlBusy">请等待上一个操作完成。</string>

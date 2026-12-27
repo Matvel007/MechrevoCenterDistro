@@ -1,6 +1,6 @@
 Name: mechrevocenterdistro
 Version: %{mcd_version}
-Release: 12%{?dist}
+Release: 13%{?dist}
 Summary: MECHREVO laptop control center
 License: MIT AND GPL-2.0-only
 Requires: gtk3
@@ -9,8 +9,8 @@ Requires: gtk-layer-shell
 Requires: glib2
 Requires: coreutils
 Requires: /usr/bin/pkexec
-Requires: /usr/bin/kscreen-doctor
 Requires: polkit
+Recommends: kscreen
 Requires: dkms
 Requires: systemd
 Requires: kmod

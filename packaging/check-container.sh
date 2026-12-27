@@ -17,7 +17,7 @@ case "$ID" in
         ;;
     arch)
         pacman -Syu --noconfirm --needed base-devel gtk3 gtk-layer-shell webkit2gtk-4.1 \
-            dkms linux-headers polkit kscreen desktop-file-utils
+            dkms linux-headers polkit desktop-file-utils
         ;;
     *) exit 1 ;;
 esac

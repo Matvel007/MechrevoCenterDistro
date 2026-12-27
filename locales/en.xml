@@ -208,8 +208,8 @@
   <string id="brightness">Brightness</string>
   <string id="windowDisplay">Window display</string>
   <string id="internalPanel">Built-in display</string>
-  <string id="panelHint">Release the slider to change brightness through KDE.</string>
-  <string id="noPanel">Brightness control requires KDE to report a single built-in display with backlight control.</string>
+  <string id="panelHint">Release the slider to change the internal display brightness.</string>
+  <string id="noPanel">The system did not report a built-in display with controllable backlight.</string>
   <string id="brightnessChanged">Built-in display brightness changed</string>
   <string id="brightnessFailed">Could not verify brightness. Check the current value.</string>
   <string id="controlBusy">Wait for the previous operation to finish.</string>
