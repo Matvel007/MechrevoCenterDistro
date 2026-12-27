@@ -17,7 +17,6 @@
 !/scripts/
 !/.github/
 !/LICENSE
-!/LICENSES/
 
 # Local research, design and agent instructions stay outside the repository.
 analysis/

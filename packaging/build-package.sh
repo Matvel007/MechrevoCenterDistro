@@ -32,7 +32,6 @@ if [ "${1:-}" != --stage ]; then
 fi
 install -Dm755 target/release/mechrevo "$stage/usr/bin/mechrevo"
 install -Dm644 LICENSE "$stage/usr/share/licenses/mechrevocenterdistro/LICENSE"
-install -Dm644 "LICENSES/GPL-2.0-only.txt" "$stage/usr/share/licenses/mechrevocenterdistro/GPL-2.0-only.txt"
 install -Dm755 target/release/mechrevo-charge "$stage/usr/lib/mechrevo/charge"
 install -Dm755 target/release/mechrevo-mux "$stage/usr/lib/mechrevo/mux"
 install -Dm755 target/release/mechrevo-camera "$stage/usr/lib/mechrevo/camera"

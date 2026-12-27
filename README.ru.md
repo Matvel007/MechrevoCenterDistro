@@ -8,7 +8,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Лицензия-MIT-00796B" alt="Лицензия MIT"></a>
-  <a href="LICENSES/GPL-2.0-only.txt"><img src="https://img.shields.io/badge/Драйвер-GPL--2.0--only-00796B" alt="Драйвер: GPL-2.0-only"></a>
+  <a href="driver/mechrevo_inou.c"><img src="https://img.shields.io/badge/Драйвер-GPL--2.0--only-00796B" alt="Драйвер: GPL-2.0-only"></a>
 </p>
 
 Независимый центр управления ноутбуками MECHREVO под Linux. В одном окне можно сменить режим работы, настроить кривые вентиляторов и подсветку клавиатуры.
@@ -50,7 +50,7 @@
 
 Приложение и код в пространстве пользователя распространяются по лицензии **MIT** — см. [LICENSE](LICENSE).
 
-Модуль ядра Linux `mechrevo_inou` (исходники в `driver/` и `crates/oem/driver/`) распространяется по лицензии **GPL-2.0-only** — см. [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt) и SPDX-заголовки в исходниках драйвера.
+Модуль ядра Linux `mechrevo_inou` (исходники в `driver/` и `crates/oem/driver/`) распространяется по лицензии **GPL-2.0-only** — см. SPDX-заголовки в исходниках драйвера.
 
 ---
 

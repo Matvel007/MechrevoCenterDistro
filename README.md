@@ -8,7 +8,7 @@
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/简体中文-25343D" alt="简体中文"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00796B" alt="License: MIT"></a>
-  <a href="LICENSES/GPL-2.0-only.txt"><img src="https://img.shields.io/badge/Driver-GPL--2.0--only-00796B" alt="Kernel driver: GPL-2.0-only"></a>
+  <a href="driver/mechrevo_inou.c"><img src="https://img.shields.io/badge/Driver-GPL--2.0--only-00796B" alt="Kernel driver: GPL-2.0-only"></a>
 </p>
 
 An independent Linux control center for MECHREVO laptops. Switch performance modes, tune fan curves and adjust keyboard lighting from one window.
@@ -50,7 +50,7 @@ Install matching kernel headers before the package, then reboot. The OEM service
 
 The application and userspace code are licensed under the **MIT License** — see [LICENSE](LICENSE).
 
-The `mechrevo_inou` Linux kernel module (sources in `driver/` and `crates/oem/driver/`) is licensed under **GPL-2.0-only** — see [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt) and the SPDX headers in the driver sources.
+The `mechrevo_inou` Linux kernel module (sources in `driver/` and `crates/oem/driver/`) is licensed under **GPL-2.0-only** — see the SPDX headers in the driver sources.
 
 ---
 

@@ -8,7 +8,7 @@
   <a href="README.md"><img src="https://img.shields.io/badge/English-25343D" alt="English"></a>
   <a href="README.ru.md"><img src="https://img.shields.io/badge/Русский-25343D" alt="Русский"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-00796B" alt="MIT 许可证"></a>
-  <a href="LICENSES/GPL-2.0-only.txt"><img src="https://img.shields.io/badge/驱动-GPL--2.0--only-00796B" alt="内核驱动：GPL-2.0-only"></a>
+  <a href="driver/mechrevo_inou.c"><img src="https://img.shields.io/badge/驱动-GPL--2.0--only-00796B" alt="内核驱动：GPL-2.0-only"></a>
 </p>
 
 专为运行 Linux 的机械革命（MECHREVO）笔记本电脑开发的第三方控制中心。在同一个窗口中即可切换性能模式、调整风扇曲线和设置键盘灯效。
@@ -50,7 +50,7 @@ Debian、Ubuntu 和 Fedora 用户请从[发布页面](https://github.com/Matvel0
 
 应用及用户空间代码采用 **MIT 许可证**，详见 [LICENSE](LICENSE)。
 
-`mechrevo_inou` Linux 内核模块（源码位于 `driver/` 和 `crates/oem/driver/`）采用 **GPL-2.0-only 许可证**，详见 [LICENSES/GPL-2.0-only.txt](LICENSES/GPL-2.0-only.txt) 及驱动源码中的 SPDX 声明。
+`mechrevo_inou` Linux 内核模块（源码位于 `driver/` 和 `crates/oem/driver/`）采用 **GPL-2.0-only 许可证**，详见驱动源码中的 SPDX 声明。
 
 ---
 
