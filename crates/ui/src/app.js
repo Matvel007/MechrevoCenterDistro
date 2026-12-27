@@ -383,7 +383,9 @@ function editCharge(index, op) {
     e.preventDefault();
     if (apply.disabled || changingCharge) return;
     changingCharge = true;
-    send("charging:" + JSON.stringify([pack.id, op, before, input.value]));
+    const requested = input.value;
+    log(`${t(op)} · ${text(pack.id)}: ${before} → ${requested}`, "INFO", "power.charging");
+    send("charging:" + JSON.stringify([pack.id, op, before, requested]));
     dialog.close();
     document.querySelectorAll("[data-charge]").forEach((b) => (b.disabled = true));
   };
@@ -394,7 +396,7 @@ function editCharge(index, op) {
 function chargeDone(key) {
   changingCharge = false;
   notify(key);
-  log(t(key), key === "chargeChanged" ? "INFO" : "ERROR");
+  log(t(key), key === "chargeChanged" ? "INFO" : "ERROR", "power.charging");
   if (key === "chargeChanged") notifyNative(key);
   if (page === "power") render();
   send("sample");

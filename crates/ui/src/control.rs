@@ -81,29 +81,94 @@ fn cpu_menu(request: &str) -> Result<(), &'static str> {
 }
 
 fn charging(request: &str) -> Result<(), &'static str> {
-    let (id, op, before, value): (&str, &str, &str, &str) =
-        serde_json::from_str(request).map_err(|_| "chargeFailed")?;
+    let request_id = super::logging::request_id();
+    let (id, op, before, value): (&str, &str, &str, &str) = match serde_json::from_str(request) {
+        Ok(value) => value,
+        Err(_) => {
+            super::logging::event(
+                "charge_request_rejected",
+                serde_json::json!({
+                    "request_id": request_id,
+                    "reason": "invalid_request",
+                }),
+            );
+            return Err("chargeFailed");
+        }
+    };
+    super::logging::event(
+        "charge_started",
+        serde_json::json!({
+            "request_id": request_id,
+            "device": id,
+            "operation": op,
+            "before": before,
+            "requested": value,
+        }),
+    );
     let result = mechrevo_linux::set_charging(id, op, before, value);
     if result != Err("authorize") {
+        super::logging::event(
+            "charge_finished",
+            serde_json::json!({
+                "request_id": request_id,
+                "backend": "direct",
+                "outcome": result.as_ref().err().copied().unwrap_or("success"),
+                "readback": result.is_ok().then_some(value),
+            }),
+        );
         return result;
     }
-    let status = std::process::Command::new(find_program("pkexec").ok_or("denied")?)
-        .args([
-            "--disable-internal-agent",
-            mechrevo_linux::CHARGE_HELPER,
-            id,
-            op,
-            before,
-            value,
-        ])
-        .status()
-        .map_err(|_| "denied")?;
-    match status.code() {
+    super::logging::event(
+        "charge_helper_started",
+        serde_json::json!({
+            "request_id": request_id,
+            "helper": "pkexec",
+        }),
+    );
+    let status = match find_program("pkexec").ok_or("denied").and_then(|pkexec| {
+        std::process::Command::new(pkexec)
+            .args([
+                "--disable-internal-agent",
+                mechrevo_linux::CHARGE_HELPER,
+                id,
+                op,
+                before,
+                value,
+            ])
+            .status()
+            .map_err(|_| "denied")
+    }) {
+        Ok(status) => status,
+        Err(reason) => {
+            super::logging::event(
+                "charge_finished",
+                serde_json::json!({
+                    "request_id": request_id,
+                    "backend": "helper",
+                    "outcome": reason,
+                    "readback": null,
+                }),
+            );
+            return Err(reason);
+        }
+    };
+    let result = match status.code() {
         Some(0) => Ok(()),
         Some(2) => Err("chargeMismatch"),
         Some(126 | 127) => Err("denied"),
         _ => Err("chargeFailed"),
-    }
+    };
+    super::logging::event(
+        "charge_finished",
+        serde_json::json!({
+            "request_id": request_id,
+            "backend": "helper",
+            "exit": status.code(),
+            "outcome": result.as_ref().err().copied().unwrap_or("success"),
+            "readback": result.is_ok().then_some(value),
+        }),
+    );
+    result
 }
 
 pub fn change(view: &glib::WeakRef<WebView>, busy: Rc<Cell<bool>>, message: &str) {
