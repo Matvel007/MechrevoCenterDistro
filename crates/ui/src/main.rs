@@ -540,14 +540,15 @@ mod tests {
             v.load_html(&document(), None);
             wait(100).await;
             while v.is_loading() {wait(25).await;}
-            assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
+            let auto_cooling = "if (data) data = {...data, fanStatus:'mode=balanced universal=true split=false enabled=false write=enabled reason=verifiedTransport'}; go('cool'); page";
+            assert_eq!(run(auto_cooling).await.unwrap().to_string(),"auto");
             run("go('auto');true").await.unwrap();
             wait(100).await;
             assert!(settings().get("coolingTab").is_none());
             v.load_html(&document(), None);
             wait(100).await;
             while v.is_loading() {wait(25).await;}
-            assert_eq!(run("go('cool');page").await.unwrap().to_string(),"auto");
+            assert_eq!(run(auto_cooling).await.unwrap().to_string(),"auto");
             if std::env::var_os("MECHREVO_VERIFY_TRAY").is_some() {
                 desktop::verify_tray(&w, &v, &desktop).await;
                 let (hidden, hidden_view, _desktop) = create_window(&app, true);

@@ -24,11 +24,11 @@ const fanCustomActive = () => {
 let savedCurve = freshCurve();
 let draft = cloneCurve(savedCurve);
 let channel = "cpu";
-let selected = 0, pendingCurve = null;
+let selected = 0, pendingCurve = null, pendingApply = null;
 const levels = () => draft[channel];
 const dirtyCurve = () => JSON.stringify(savedCurve) !== JSON.stringify(draft);
 let curvePreset = "auto", loadedMode = null;
-const editingCurve = () => dirtyCurve() || !!$(".curveFields.edited") || !!pendingCurve;
+const editingCurve = () => dirtyCurve() || !!$(".curveFields.edited") || !!pendingCurve || !!pendingApply;
 function presetButtons() {
   const choices = [["auto",t("presetAuto")], ...Object.entries(app.templates).map(([id,d]) => [id,d.source])];
   choices.push(["local",t("curveDraft")]);
@@ -74,6 +74,13 @@ function curveSaved(ok) {
   }
 }
 function curveApplied(key) {
+  const applied = pendingApply;
+  pendingApply = null;
+  if (key === "curveApplied" && applied) {
+    savedCurve = cloneCurve(applied);
+    app.curves = cloneCurve(applied);
+    if (JSON.stringify(draft) === JSON.stringify(applied)) curvePreset = "local";
+  }
   log(t(key), key === "curveApplied" ? "INFO" : "ERROR");
   notify(key);
   send("sample");
@@ -106,14 +113,15 @@ function syncCurve() {
   const apply = $('[data-action="applyCurve"]');
   const mode = presetMode();
   if (apply) {
-    apply.disabled = changingProfile || !!pendingCurve ||
+    apply.disabled = changingProfile || !!pendingCurve || !!pendingApply ||
       (mode ? !data?.oemModes?.includes(mode) : !fanWriteEnabled() || !curveReady());
     apply.title = t(mode ? (apply.disabled ? "oemReadOnly" : "applyOemPreset") : "customMode");
   }
-  $('[data-action="saveCurve"]').disabled = !!pendingCurve || !(draft.cpu.length || draft.gpu.length);
-  $('[data-action="openCurve"]').disabled = !!pendingCurve || dirty;
+  $('[data-action="saveCurve"]').disabled = !!pendingCurve || !!pendingApply ||
+    !(draft.cpu.length || draft.gpu.length);
+  $('[data-action="openCurve"]').disabled = !!pendingCurve || !!pendingApply || dirty;
   document.querySelectorAll("[data-preset]").forEach(b => {
-    b.disabled = dirty || !!pendingCurve;
+    b.disabled = dirty || !!pendingCurve || !!pendingApply;
     b.setAttribute("aria-pressed", !dirty && b.dataset.preset === curvePreset);
   });
   $("#curveStatus").textContent = t(dirty ? "curveUnsaved" : app.curves === false ? "curveInvalid" : curvePreset !== "local" && draft.source ? "curveStandard" : "localOnly");
@@ -150,7 +158,9 @@ function curveAction(action) {
         return;
       }
       if ($(".curveFields.edited") && !commitLevel()) return;
-      send("applyCurve:" + JSON.stringify(draft));
+      pendingApply = cloneCurve(draft);
+      render();
+      send("applyCurve:" + JSON.stringify(pendingApply));
       return;
     case "reset":
       if (curvePreset === "local") app.curves = null;
@@ -209,7 +219,7 @@ function levelEditor() {
 }
 function curveEditor() {
   const tabs = processors.map(id => `<button data-channel="${id}" aria-pressed="${channel === id}">${id.toUpperCase()}</button>`).join("");
-  const canApply = fanWriteEnabled() && curveReady();
+  const canApply = fanWriteEnabled() && curveReady() && !pendingApply;
   const apply = `<button data-action="applyCurve" class="primary" ${canApply ? "" : "disabled"}>${t("apply")}</button>`;
   return `<div class="grid editor">${panel(
     line(h("curveTitle"),`<div class="segments">${tabs}${apply}</div>`) +

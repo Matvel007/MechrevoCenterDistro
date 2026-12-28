@@ -896,11 +896,10 @@ function go(id) {
   if (id === "general" && entering && !requestedGeneralTab) generalTab = "display";
   if (requestedGeneralTab) generalTab = requestedGeneralTab;
   if (id === "perf" && entering) id = "mode";
-  if (id === "cool" && entering) id = "auto";
+  if (id === "cool") id = fanCustomActive() ? "curve" : "auto";
   if (id === "power" && entering) batteryTab = "overview";
   if (id === "system" && entering) id = "system";
   if (id === "perf") id = "mode";
-  if (id === "cool") id = "auto";
   if (!views[id]) return;
   if (
     ["search", "console", "settings", "report"].includes(id) &&

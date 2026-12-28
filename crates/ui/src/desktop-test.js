@@ -102,6 +102,15 @@
   state.keyboard = sample.keyboard;
   measure(originalData);
   const templates = app.templates;
+  const resetCurveState = () => {
+    app.curves = null;
+    curvePreset = "auto";
+    savedCurve = freshCurve();
+    draft = cloneCurve(savedCurve);
+    loadedMode = null;
+    pendingCurve = null;
+    pendingApply = null;
+  };
   go("auto");
   measure({...originalData, fan_controls:[{label:"pwm4",mode:"fanManual"}]});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanManual"))) return "manual fan state";
@@ -109,6 +118,10 @@
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanControlUnknown"))) return "stale fan state";
   measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=true enabled=true write=enabled reason=verifiedTransport"});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanCustomActive")) || !$('[data-action="restoreCurve"]')) return "custom fan state";
+  go("home");
+  $('[data-action="cool"]').click();
+  if (page !== "curve" || !$('nav .active[data-action="curve"]')) return "custom cooling tab";
+  go("auto");
   measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=false enabled=false write=enabled reason=verifiedTransport"});
   if (!$('[data-live="fanControl"]').textContent.includes(t("fanAutoActive"))) return "auto fan state";
   measure({...originalData, fan_controls:[], fanStatus:"mode=balanced universal=true split=true enabled=true write=enabled reason=verifiedTransport"});
@@ -142,6 +155,7 @@
     balanced: {version:1,source:"Gaming",cpu:[{up:55,down:48,duty:61}],gpu:[]},
     performance: {version:1,source:"Turbo",cpu:[{up:66,down:49,duty:73}],gpu:[{up:60,down:45,duty:68}]},
   };
+  resetCurveState();
   measure({...originalData, oemMode:null, profile:"balanced"});
   go("curve");
   if ($("[data-point]")) return "Linux profile selected OEM curve";
@@ -640,6 +654,25 @@
   if (reportText().includes("TEST-SERIAL-123") || !reportText().includes(t("serialHidden"))) return "serial report leak";
   revealedSerial = null;
   serialBusy = false;
+  bridge.postMessage = original;
+  go("curve");
+  const customPoints = Array.from({ length: 16 }, (_, i) => ({
+    up: Math.min(100, i * 5), down: Math.max(0, i * 5 - 5), duty: Math.min(100, 20 + i * 5),
+  }));
+  importCurve({ version: 1, source: "test", cpu: customPoints, gpu: customPoints });
+  if (!curveReady()) return "custom apply curve";
+  bridge.postMessage = (message) => {
+    if (!message.startsWith("drag:") && !message.startsWith("log:")) copied = message;
+  };
+  $('[data-action="applyCurve"]').click();
+  if (!copied?.startsWith("applyCurve:") || !$('[data-preset="balanced"]').disabled)
+    return "custom apply request";
+  curveApplied("curveApplied");
+  if (dirtyCurve() || curvePreset !== "local" || $('[data-preset="balanced"]').disabled)
+    return "custom apply state";
+  $('[data-preset="balanced"]').click();
+  if (curvePreset !== "balanced" || dirtyCurve()) return "preset after custom apply";
+  resetCurveState();
   bridge.postMessage = original;
   go("search");
   const input = $(".query input");
