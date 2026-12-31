@@ -324,6 +324,12 @@
   generalTab = "display";
   go("light");
   const kbd = (token, writable = true) => measure({...originalData,keyboard:{token,writable}});
+  kbd("0000000301");
+  if (state.color !== "#000000" || state.effect !== "spectrum") return "black keyboard readback";
+  const blackLevel = $('[data-key="intensity"]');
+  blackLevel.value = 100;
+  blackLevel.dispatchEvent(new Event("change",{bubbles:true}));
+  if (state.color === "#000000" || keyboardDraft().slice(0,6) === "000000") return "black keyboard draft";
   kbd("0032320000");
   const ledApply = () => $('[data-action="applyKeyboard"]');
   if (state.keyboard || !ledApply().disabled || state.color !== "#00ffff") return "EC keyboard readback";

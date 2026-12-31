@@ -645,6 +645,9 @@ let keyboardBusy = false;
 let keyboardTarget = null;
 let lastLevel = 100;
 const hexByte = n => n.toString(16).padStart(2, "0");
+function ensureVisibleColor() {
+  if (state.color.toLowerCase() === "#000000") state.color = palette[5];
+}
 function keyboardDraft() {
   const rgb = state.color.slice(1).match(/../g).map(c => hexByte(Math.round(parseInt(c, 16) * 50 / 255)));
   return rgb.join("") + hexByte(state.keyboard ? Math.round(state.intensity / 25) : 0) +
@@ -997,10 +1000,14 @@ function change(k, v, repaint = true) {
     if (k === "intensity") {
       state.intensity = Number(v);
       state.keyboard = state.intensity > 0;
-      if (state.keyboard) lastLevel = state.intensity;
+      if (state.keyboard) {
+        lastLevel = state.intensity;
+        ensureVisibleColor();
+      }
     } else if (k === "keyboard") {
       state.keyboard = Boolean(v);
       state.intensity = state.keyboard ? lastLevel : 0;
+      if (state.keyboard) ensureVisibleColor();
       const control = $('[data-toggle="keyboard"]');
       const checked = String(state.keyboard);
       if (control && control.getAttribute("aria-checked") !== checked)
@@ -1020,6 +1027,7 @@ function change(k, v, repaint = true) {
         state.keyboard = true;
         state.intensity = lastLevel;
       }
+      if (k !== "color") ensureVisibleColor();
     }
     render();
     return;
