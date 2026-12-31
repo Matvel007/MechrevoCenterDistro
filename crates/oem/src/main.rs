@@ -184,6 +184,7 @@ struct ButtonCycle {
 }
 
 const PROFILE: &str = "/var/lib/mechrevo/applied-v1.json";
+const KEYBOARD_PROFILE: &str = "/var/lib/mechrevo/keyboard-v1";
 
 fn save_applied(path: &Path, json: &str) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -192,6 +193,105 @@ fn save_applied(path: &Path, json: &str) -> io::Result<()> {
     file.sync_all()?;
     fs::rename(tmp, path)?;
     fs::File::open(path.parent().unwrap())?.sync_all()
+}
+
+fn keyboard_token_valid(token: &str) -> bool {
+    if token.len() != 10 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let byte = |at: usize| u8::from_str_radix(&token[at..at + 2], 16).ok();
+    matches!(
+        (
+            byte(0),
+            byte(2),
+            byte(4),
+            byte(6),
+            byte(8),
+        ),
+        (Some(r), Some(g), Some(b), Some(level), Some(fade))
+            if r <= 50 && g <= 50 && b <= 50 && level <= 4 && fade <= 1
+    )
+}
+
+fn valid_boot_id(boot_id: &str) -> bool {
+    boot_id.len() == 36
+        && boot_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+        && boot_id.bytes().filter(|b| *b == b'-').count() == 4
+}
+
+fn current_boot_id() -> Option<String> {
+    let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let id = id.trim().to_owned();
+    valid_boot_id(&id).then_some(id)
+}
+
+fn save_keyboard(path: &Path, boot_id: &str, token: &str) -> io::Result<()> {
+    if !valid_boot_id(boot_id) || !keyboard_token_valid(token) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid keyboard profile",
+        ));
+    }
+    let tmp = path.with_extension("tmp");
+    let mut file = fs::File::create(&tmp)?;
+    writeln!(file, "{boot_id} {token}")?;
+    file.sync_all()?;
+    fs::rename(tmp, path)?;
+    fs::File::open(path.parent().unwrap())?.sync_all()
+}
+
+fn load_keyboard(path: &Path) -> Option<(String, String)> {
+    let mut text = String::new();
+    fs::File::open(path)
+        .ok()?
+        .take(128)
+        .read_to_string(&mut text)
+        .ok()?;
+    if text.len() > 96 {
+        return None;
+    }
+    let mut fields = text.split_whitespace();
+    let boot_id = fields.next()?.to_owned();
+    let token = fields.next()?.to_owned();
+    if fields.next().is_some() || !valid_boot_id(&boot_id) || !keyboard_token_valid(&token) {
+        return None;
+    }
+    Some((boot_id, token))
+}
+
+fn restore_keyboard(ec: &Controller, path: &Path, boot_id: &str) {
+    let Some((saved_boot, token)) = load_keyboard(path) else {
+        return;
+    };
+    if saved_boot == boot_id {
+        return;
+    }
+    let Some(current) = ec.keyboard(None) else {
+        return;
+    };
+    let Some((current_token, access)) = current.split_once(' ') else {
+        return;
+    };
+    if access != "1" || !keyboard_token_valid(current_token) {
+        eprintln!("keyboard lighting restore skipped: write unavailable");
+        return;
+    }
+    if current_token != token {
+        let pair = format!("{current_token}{token}");
+        let Some(reply) = ec.keyboard(Some(&pair)) else {
+            eprintln!("keyboard lighting restore failed");
+            return;
+        };
+        if reply.split_whitespace().next() != Some(token.as_str()) {
+            eprintln!("keyboard lighting restore readback mismatch");
+            return;
+        }
+    }
+    if let Err(err) = save_keyboard(path, boot_id, &token) {
+        eprintln!("cannot update keyboard lighting profile: {err}");
+    } else {
+        eprintln!("restored keyboard lighting after boot");
+    }
 }
 
 fn load_applied(path: &Path) -> Option<[u8; 96]> {
@@ -349,9 +449,19 @@ fn answer(
         "KEYBOARD" => ec
             .keyboard(None)
             .map_or_else(|| "ERR unavailable".into(), |s| format!("OK {s}")),
-        s if s.starts_with("KEYBOARD ") => ec
-            .keyboard(s.strip_prefix("KEYBOARD "))
-            .map_or_else(|| "ERR unavailable".into(), |s| format!("OK {s}")),
+        s if s.starts_with("KEYBOARD ") => match ec.keyboard(s.strip_prefix("KEYBOARD ")) {
+            Some(reply) => {
+                if let (Some(token), Some(boot_id)) =
+                    (reply.split_whitespace().next(), current_boot_id())
+                {
+                    if let Err(err) = save_keyboard(Path::new(KEYBOARD_PROFILE), &boot_id, token) {
+                        eprintln!("cannot save keyboard lighting profile: {err}");
+                    }
+                }
+                format!("OK {reply}")
+            }
+            None => "ERR unavailable".into(),
+        },
         "GPU_TEMP" => match ec.gpu_temperature() {
             Some(celsius) => format!("OK {celsius}"),
             None => "ERR unavailable".into(),
@@ -547,6 +657,9 @@ fn main() -> io::Result<()> {
                 eprintln!("manual cooling lease ended during heartbeat");
             }
         })?;
+    if let (Some(ec), Some(boot_id)) = (controller.as_ref(), current_boot_id()) {
+        restore_keyboard(ec, Path::new(KEYBOARD_PROFILE), &boot_id);
+    }
     // One bounded request at a time: GET cannot race an APPLY/readback pair.
     let mut cycle = controller
         .as_ref()
@@ -581,7 +694,9 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::fan_auto_confirmed;
+    use super::{
+        fan_auto_confirmed, keyboard_token_valid, load_keyboard, save_keyboard, valid_boot_id,
+    };
 
     #[test]
     fn button_visits_each_mode_once() {
@@ -607,5 +722,41 @@ mod tests {
         assert!(!fan_auto_confirmed(
             "mode=balanced universal=true split=false enabled=true"
         ));
+    }
+
+    #[test]
+    fn keyboard_profile_is_validated_and_atomic() {
+        const BOOT: &str = "12345678-1234-1234-1234-123456789abc";
+        const NEXT: &str = "abcdefab-abcd-abcd-abcd-abcdefabcdef";
+        assert!(valid_boot_id(BOOT));
+        assert!(keyboard_token_valid("0032320301"));
+        assert!(keyboard_token_valid("0000000301"));
+        for invalid in [
+            "003232030",
+            "00323203011",
+            "zz32320301",
+            "3333330301",
+            "0032320501",
+            "0032320302",
+        ] {
+            assert!(!keyboard_token_valid(invalid), "{invalid}");
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("keyboard-v1");
+        assert!(load_keyboard(&path).is_none());
+        assert!(save_keyboard(&path, BOOT, "3333330301").is_err());
+        assert!(save_keyboard(&path, "bad", "0032320301").is_err());
+        save_keyboard(&path, BOOT, "0032320301").unwrap();
+        assert_eq!(
+            load_keyboard(&path),
+            Some((BOOT.into(), "0032320301".into()))
+        );
+        save_keyboard(&path, NEXT, "0032320301").unwrap();
+        assert_eq!(
+            load_keyboard(&path),
+            Some((NEXT.into(), "0032320301".into()))
+        );
+        std::fs::write(&path, format!("{BOOT} 0032320301 extra\n")).unwrap();
+        assert!(load_keyboard(&path).is_none());
     }
 }
