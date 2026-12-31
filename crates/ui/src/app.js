@@ -642,6 +642,7 @@ const palette = [
   "#ff84cc",
 ];
 let keyboardBusy = false;
+let keyboardTarget = null;
 let lastLevel = 100;
 const hexByte = n => n.toString(16).padStart(2, "0");
 function keyboardDraft() {
@@ -666,6 +667,10 @@ function keyboardDone(key) {
   keyboardBusy = false;
   notify(key);
   log(t(key), key === "keyboardApplied" ? "INFO" : "ERROR");
+  // A successful apply already includes controller readback verification.
+  if (key === "keyboardApplied" && keyboardTarget && data?.keyboard)
+    data.keyboard = { ...data.keyboard, token: keyboardTarget };
+  keyboardTarget = null;
   if (page === "light") {
     readKeyboard();
     render();
@@ -1011,7 +1016,6 @@ function change(k, v, repaint = true) {
       return;
     } else {
       state[k] = v;
-      if (k === "color") state.effect = "static";
       if (!state.keyboard) {
         state.keyboard = true;
         state.intensity = lastLevel;
@@ -1160,8 +1164,9 @@ document.addEventListener("click", (e) => {
     case "applyKeyboard":
       if (page !== "light" || !data?.keyboard?.writable || keyboardBusy || b.disabled) return;
       keyboardBusy = true;
+      keyboardTarget = keyboardDraft();
       b.disabled = true;
-      send("keyboard:" + data.keyboard.token + keyboardDraft());
+      send("keyboard:" + data.keyboard.token + keyboardTarget);
       break;
     case "min":
     case "max":

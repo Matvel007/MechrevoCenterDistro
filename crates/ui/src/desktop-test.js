@@ -336,6 +336,13 @@
   if (state.keyboard) return "optimistic keyboard";
   kbd("3200000301");
   if (state.effect!=="spectrum" || state.intensity!==75 || state.color!=="#ff0000") return "Fn refresh";
+  $('[data-key="color"]').click();
+  if (state.effect !== "spectrum") return "color reset effect";
+  const spectrumDraft = keyboardDraft();
+  ledApply().click();
+  if (copied !== "keyboard:3200000301" + spectrumDraft || !ledApply().disabled) return "spectrum request";
+  keyboardDone("keyboardApplied");
+  if (state.effect !== "spectrum" || !ledApply().disabled) return "spectrum snapback";
   kbd("3200000301",false);
   $('[data-toggle="keyboard"]').click();
   if (!ledApply().disabled) return "keyboard read-only";
